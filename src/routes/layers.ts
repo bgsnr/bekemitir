@@ -19,6 +19,34 @@ const updateLayerSchema = z
   .object({
     name: z.string().min(2).max(120).optional(),
     description: z.string().max(1000).optional(),
+    groupCode: z
+      .enum([
+        'peta_dasar',
+        'ancaman',
+        'risiko',
+        'sumber_air',
+        'aksesibilitas',
+        'partisipatif',
+        'prioritas',
+        'laporan',
+      ])
+      .nullable()
+      .optional(),
+    layerCode: z
+      .string()
+      .max(16)
+      .regex(/^L-\d{2}$/, 'layerCode harus berformat L-01 s.d. L-99.')
+      .nullable()
+      .optional(),
+    displayOrder: z.number().int().min(0).max(1000).optional(),
+    defaultOpacity: z.number().min(0).max(1).optional(),
+    metadata: z
+      .record(z.string(), z.unknown())
+      .refine(
+        (val) => JSON.stringify(val).length <= 16_384,
+        'Ukuran metadata maksimal 16 KB.'
+      )
+      .optional(),
     styleConfig: z
       .record(z.string(), z.unknown())
       .refine(

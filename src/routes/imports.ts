@@ -36,6 +36,7 @@ export const RESERVED_LAYER_SLUGS = new Set([
   'openapi',
   'admin',
   'system',
+  'map-config',
 ])
 
 const presignSchema = z.object({

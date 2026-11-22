@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { logger } from 'hono/logger'
 import { config } from './config'
 import { OPENAPI_JSON_STRING, SCALAR_DOCS_HTML } from './lib/openapi'
 import { getLocalStoragePath } from './lib/r2'
@@ -10,11 +11,17 @@ import { bodySizeLimit, securityAndCorsMiddleware } from './middleware/security'
 import { authRouter } from './routes/auth'
 import { importsRouter } from './routes/imports'
 import { layersRouter } from './routes/layers'
+import { mapConfigRouter } from './routes/map-config'
 import { observationsRouter } from './routes/observations'
 import { summariesRouter } from './routes/summaries'
 import { tilesRouter } from './routes/tiles'
 
 const app = new Hono()
+
+// 0. Request Logger bawaan Hono khusus /api/v1/* (tidak melog token/body atau ping nyasar di luar /api/v1)
+if (config.NODE_ENV !== 'test') {
+  app.use('/api/v1/*', logger())
+}
 
 // 1. Global Security Headers & O(1) CORS Allowlist
 app.use('*', securityAndCorsMiddleware())
@@ -114,6 +121,7 @@ app.get('/api/v1/storage/*', async (c) => {
 
 // 7. Mount Routers di bawah /api/v1
 app.route('/api/v1/auth', authRouter)
+app.route('/api/v1/map-config', mapConfigRouter)
 app.route('/api/v1/layers', layersRouter)
 app.route('/api/v1/tiles', tilesRouter)
 app.route('/api/v1/observations', observationsRouter)

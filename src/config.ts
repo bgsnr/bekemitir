@@ -21,7 +21,35 @@ const envSchema = z.object({
   R2_BUCKET_NAME: z.string().default('kemitir-gis'),
   R2_PUBLIC_URL: z.string().default('http://localhost:3000/api/v1/storage'),
   LOCAL_UPLOAD_DIR: z.string().default('./uploads'),
+  MAP_DEFAULT_CENTER: z.string().default('110.281,-7.225'),
+  MAP_DEFAULT_ZOOM: z.coerce.number().min(0).max(22).default(14),
+  MAP_DEFAULT_PITCH: z.coerce.number().min(0).max(85).default(45),
+  MAP_DEFAULT_BEARING: z.coerce.number().min(-180).max(360).default(0),
+  MAP_TERRAIN_MODE: z.enum(['external_dem', 'pmtiles_dtm', 'off']).default('external_dem'),
+  MAP_TERRAIN_URL: z
+    .string()
+    .min(1)
+    .default('mapbox://mapbox.mapbox-terrain-dem-v1'),
+  MAP_TERRAIN_ENCODING: z.enum(['terrarium', 'mapbox']).default('mapbox'),
+  MAP_TERRAIN_EXAGGERATION: z.coerce.number().min(0.5).max(3.0).default(1.4),
+  MAP_ORTHOPHOTO_PMTILES_KEY: z.string().optional(),
 })
+
+function parseDefaultCenter(rawCenter: string): [number, number] {
+  const parts = rawCenter.split(',').map((p) => Number(p.trim()))
+  if (
+    parts.length !== 2 ||
+    !Number.isFinite(parts[0]) ||
+    !Number.isFinite(parts[1]) ||
+    parts[0] < -180 ||
+    parts[0] > 180 ||
+    parts[1] < -90 ||
+    parts[1] > 90
+  ) {
+    throw new Error('MAP_DEFAULT_CENTER harus berformat "lng,lat" yang valid.')
+  }
+  return [parts[0], parts[1]]
+}
 
 export function parseConfig(envInput: Record<string, string | undefined> = Bun.env) {
   const parsed = envSchema.safeParse(envInput)
@@ -48,15 +76,24 @@ export function parseConfig(envInput: Record<string, string | undefined> = Bun.e
       .filter((o) => o.length > 0 && o !== '*')
   )
 
+  const defaultMapCenter = parseDefaultCenter(raw.MAP_DEFAULT_CENTER)
+
   return Object.freeze({
     ...raw,
     trustProxy: raw.TRUST_PROXY === 'true',
     corsOriginsSet: originsSet,
+    defaultMapCenter,
     isR2Configured: Boolean(
       raw.R2_ACCOUNT_ID && raw.R2_ACCESS_KEY_ID && raw.R2_SECRET_ACCESS_KEY
     ),
   })
 }
 
-export const config = parseConfig(Bun.env)
+// Saat `bun test` (NODE_ENV=test), selalu gunakan SQLite :memory: agar test terisolasi
+// dan tidak pernah mengubah data pada PostgreSQL dev yang terkonfigurasi di .env.
+export const config = parseConfig(
+  Bun.env.NODE_ENV === 'test'
+    ? { ...Bun.env, DB_PROVIDER: 'sqlite', SQLITE_PATH: ':memory:' }
+    : Bun.env
+)
 export type AppConfig = ReturnType<typeof parseConfig>
