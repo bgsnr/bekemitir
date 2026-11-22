@@ -1,4 +1,4 @@
-# Bekemitir API
+# Backend kemitir
 
 Backend API untuk pemantauan kekeringan berbasis Web GIS (proyek KKN). Menyajikan data geospasial untuk klien web (`webgiskemitir`) dan mobile (`appgiskemitir`) melalui prefix `/api/v1`.
 
