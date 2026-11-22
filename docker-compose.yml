@@ -17,11 +17,31 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./migrations/0001_init.sql:/docker-entrypoint-initdb.d/0001_init.sql:ro
+      - ./migrations/0002_map_config_and_presets.sql:/docker-entrypoint-initdb.d/0002_map_config_and_presets.sql:ro
+      - ./migrations/0003_mapbox_default_config.sql:/docker-entrypoint-initdb.d/0003_mapbox_default_config.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kemitir} -d ${POSTGRES_DB:-bekemitir}"]
       interval: 5s
       timeout: 5s
       retries: 10
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bekemitir-migrate
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DB_PROVIDER: postgres
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgres://kemitir:secretpassword@db:5432/bekemitir}
+    command: ["bun", "run", "src/db/migrate.ts"]
 
   api:
     build:
@@ -32,11 +52,14 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     env_file:
       - .env
     environment:
       NODE_ENV: production
       DB_PROVIDER: postgres
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgres://kemitir:secretpassword@db:5432/bekemitir}
       PORT: 3000
     ports:
       - "3000:3000"
@@ -51,11 +74,14 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     env_file:
       - .env
     environment:
       NODE_ENV: production
       DB_PROVIDER: postgres
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgres://kemitir:secretpassword@db:5432/bekemitir}
     command: ["bun", "run", "src/worker.ts"]
 
 volumes:
