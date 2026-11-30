@@ -1,16 +1,16 @@
 {
   "brand": {
     "appName": "Kemitir Tangguh Bencana",
-    "primary": "#0B6E99",
-    "primaryDark": "#074C6B",
-    "primaryLight": "#E0F2FE",
-    "secondary": "#1E7A4C",
-    "secondaryLight": "#DCFCE7",
-    "surface": "#FFFFFF",
-    "background": "#F8FAFC",
-    "textPrimary": "#0F172A",
-    "textSecondary": "#475569",
-    "border": "#CBD5E1"
+    "primary": "#055D2F",
+    "primaryDark": "#083A26",
+    "primaryLight": "#DDEDDC",
+    "secondary": "#C1B26E",
+    "secondaryLight": "#E9DFAE",
+    "surface": "#FDFCF6",
+    "background": "#FBF8EF",
+    "textPrimary": "#10271B",
+    "textSecondary": "#405648",
+    "border": "#D8D9C7"
   },
   "droughtSeverity": {
     "normal": "#16A34A",
