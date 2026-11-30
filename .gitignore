@@ -22,11 +22,9 @@ dist/
 build/
 *.tsbuildinfo
 
-# runtime data (uploads, local DB dumps)
+# runtime data (uploads, raw rasters)
 /data/
 /uploads/
-*.sqlite
-*.sqlite3
 
 # editor & OS
 .vscode/*
