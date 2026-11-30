@@ -3,12 +3,12 @@
   "info": {
     "title": "bekemitir — Drought Monitoring Web & Mobile GIS API",
     "version": "1.0.0",
-    "description": "REST & Spatial Vector Tile (MVT) API untuk sistem pemantauan kekeringan Desa Kemitir (KKN). Mendukung Dual-Client Authentication (Web httpOnly Cookie & Mobile Bearer JWT + Refresh Token Reuse Detection), sinkronisasi offline idempoten, serta pipeline import Shapefile (.zip) & GeoTIFF (.tif) asinkron."
+    "description": "REST & Spatial Vector Tile (MVT) API untuk sistem pemantauan kekeringan Desa Kemitir (KKN). Warga melapor dari app (login Google), admin memverifikasi dari web (login kata sandi, cookie httpOnly), publik melihat laporan terverifikasi. Mendukung sinkronisasi laporan offline idempoten serta import layer vektor dari GeoJSON (EPSG:4326)."
   },
   "servers": [
     {
       "url": "http://localhost:3000",
-      "description": "Local Development Server (SQLite R*Tree / PostGIS)"
+      "description": "Local Development Server (PostgreSQL + PostGIS)"
     }
   ],
   "tags": [
@@ -18,7 +18,7 @@
     },
     {
       "name": "Auth",
-      "description": "Autentikasi Dual-Client (Cookie httpOnly untuk Web & Bearer/Refresh Token untuk Mobile)"
+      "description": "Admin: email + kata sandi di web (cookie httpOnly). Warga: Google di app (Bearer + refresh token)."
     },
     {
       "name": "MapConfig",
@@ -33,12 +33,8 @@
       "description": "Endpoint biner Mapbox Vector Tile (.mvt) dengan ETag 304 Not Modified & LRU Cache"
     },
     {
-      "name": "Observations",
-      "description": "Data observasi lapangan, filter bounding-box R*Tree/GiST, Cursor Pagination O(log N), & Batch Offline Sync"
-    },
-    {
-      "name": "Imports",
-      "description": "Pipeline unggah asinkron Shapefile (.zip) & GeoTIFF (.tif) dengan proteksi Zip-Bomb & Zip-Slip O(E)"
+      "name": "Reports",
+      "description": "Laporan kekeringan warga: kirim dari app (offline sync), verifikasi admin, daftar publik terverifikasi, foto laporan"
     },
     {
       "name": "Summaries",
@@ -132,17 +128,17 @@
           "email": {
             "type": "string",
             "format": "email",
-            "example": "petugas@kemitir.id"
+            "example": "warga@kemitir.id"
           },
           "name": {
             "type": "string",
-            "example": "Petugas Lapangan KKN"
+            "example": "Warga Contoh Kemitir"
           },
           "role": {
             "type": "string",
             "enum": [
               "anon",
-              "petugas",
+              "warga",
               "admin"
             ]
           }
@@ -200,7 +196,7 @@
               "Raster"
             ]
           },
-          "r2PmtilesKey": {
+          "pmtilesKey": {
             "type": [
               "string",
               "null"
@@ -212,6 +208,13 @@
               "null"
             ],
             "example": "/api/v1/tiles/batas-dusun-kemitir/{z}/{x}/{y}.mvt"
+          },
+          "rasterTileUrlTemplate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "/api/v1/raster-tiles/orthofoto-rgb-kemitir/{z}/{x}/{y}.webp"
           },
           "pmtilesUrl": {
             "type": [
@@ -267,44 +270,36 @@
           }
         }
       },
-      "FieldObservation": {
+      "PublicReport": {
         "type": "object",
+        "description": "Laporan warga terverifikasi untuk publik: lokasi dikaburkan (±50 m), tanpa identitas pelapor.",
         "required": [
           "id",
-          "clientId",
-          "userId",
-          "category",
+          "jenisKondisi",
           "severity",
-          "title",
-          "notes",
-          "properties",
+          "keterangan",
+          "kkTerdampak",
+          "status",
           "observedAt",
-          "createdAt",
-          "updatedAt",
           "lng",
-          "lat"
+          "lat",
+          "photoKeys"
         ],
         "properties": {
           "id": {
             "type": "string",
             "format": "uuid"
           },
-          "clientId": {
+          "jenisKondisi": {
             "type": "string",
-            "format": "uuid",
-            "description": "UUID idempotensi yang dibuat di perangkat mobile saat offline."
-          },
-          "userId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "UUID petugas pembuat observasi (di-mask menjadi null untuk pemanggil anonim demi privasi)."
-          },
-          "category": {
-            "type": "string",
-            "example": "mata_air"
+            "enum": [
+              "air_sumur_berkurang",
+              "air_sumur_habis",
+              "sumber_air_kering",
+              "gagal_panen",
+              "butuh_air_bersih",
+              "lainnya"
+            ]
           },
           "severity": {
             "type": "string",
@@ -313,139 +308,142 @@
               "waspada",
               "siaga",
               "awas"
-            ],
-            "example": "awas"
+            ]
           },
-          "title": {
-            "type": "string",
-            "example": "Mata Air Sendang Atas Mengering"
-          },
-          "notes": {
+          "keterangan": {
             "type": "string"
           },
-          "properties": {
-            "type": "object",
-            "additionalProperties": true,
-            "example": {
-              "debit_liter_per_detik": 0.1
-            }
-          },
-          "photoR2Key": {
+          "kkTerdampak": {
             "type": [
-              "string",
+              "integer",
               "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "terkirim",
+              "diverifikasi",
+              "ditindaklanjuti",
+              "selesai",
+              "ditolak"
             ]
           },
           "observedAt": {
             "type": "string",
             "format": "date-time"
           },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
           "lng": {
             "type": "number",
-            "minimum": -180,
-            "maximum": 180,
             "example": 110.304
           },
           "lat": {
             "type": "number",
-            "minimum": -90,
-            "maximum": 90,
             "example": -7.228
+          },
+          "photoKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Key foto; buka lewat GET /api/v1/storage/{key}"
           }
         }
       },
-      "ImportJob": {
-        "type": "object",
-        "required": [
-          "id",
-          "userId",
-          "layerName",
-          "layerSlug",
-          "fileType",
-          "sourceR2Key",
-          "fileSizeBytes",
-          "status",
-          "createdAt",
-          "updatedAt"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
+      "ReportDetail": {
+        "description": "Laporan untuk pelapornya sendiri (/reports/mine) atau admin (/reports/queue): lokasi asli + catatan status.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PublicReport"
           },
-          "userId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "layerName": {
-            "type": "string",
-            "example": "Titik Mata Air Desa Kemitir"
-          },
-          "layerSlug": {
-            "type": "string",
-            "example": "mata-air-kemitir"
-          },
-          "fileType": {
-            "type": "string",
-            "enum": [
-              "shapefile_zip",
-              "geotiff"
-            ]
-          },
-          "sourceR2Key": {
-            "type": "string"
-          },
-          "fileSizeBytes": {
-            "type": "integer",
-            "example": 24576
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "pending_upload",
-              "pending",
-              "processing",
-              "completed",
-              "failed"
-            ]
-          },
-          "errorMessage": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "outputLayerId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "finishedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
+          {
+            "type": "object",
+            "properties": {
+              "clientId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "updatedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "catatanStatus": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Catatan admin pada perubahan status terakhir (mis. alasan ditolak)"
+              },
+              "riwayat": {
+                "type": "array",
+                "description": "Riwayat status lengkap, urut dari yang paling lama (FR-REP-03)",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "dari": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "null untuk status pertama"
+                    },
+                    "ke": {
+                      "type": "string"
+                    },
+                    "catatan": {
+                      "type": "string",
+                      "description": "Tanggapan admin (kosong bila tidak ada)"
+                    },
+                    "waktu": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              },
+              "dusun": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "Wilayah tempat laporan, diisi otomatis dari lokasi",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "kode": {
+                    "type": "string",
+                    "example": "KMT-01"
+                  },
+                  "nama": {
+                    "type": "string"
+                  }
+                }
+              },
+              "reporter": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "Hanya untuk admin",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
           }
-        }
+        ]
       }
     }
   },
@@ -482,7 +480,6 @@
                         "dbProvider": {
                           "type": "string",
                           "enum": [
-                            "sqlite",
                             "postgres"
                           ]
                         },
@@ -770,12 +767,66 @@
         }
       }
     },
+    "/api/v1/auth/google": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Login warga di app dengan Google (akun warga dibuat otomatis saat login pertama)",
+        "description": "App memakai Google Sign-In (webClientId = GOOGLE_CLIENT_IDS) lalu mengirim ID token ke sini. Selalu mengembalikan token pair mobile. Rate limit 10 req/menit per IP.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "idToken",
+                  "consent"
+                ],
+                "properties": {
+                  "idToken": {
+                    "type": "string",
+                    "description": "ID token dari Google Sign-In"
+                  },
+                  "consent": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "Warga menyetujui kebijakan privasi (UU PDP)"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Login berhasil (akun sudah ada)"
+          },
+          "201": {
+            "description": "Login pertama: akun warga baru dibuat"
+          },
+          "401": {
+            "description": "INVALID_GOOGLE_TOKEN"
+          },
+          "403": {
+            "description": "ACCOUNT_DISABLED"
+          },
+          "409": {
+            "description": "EMAIL_ALREADY_REGISTERED (email dipakai akun admin)"
+          },
+          "503": {
+            "description": "GOOGLE_LOGIN_NOT_CONFIGURED (GOOGLE_CLIENT_IDS kosong)"
+          }
+        }
+      }
+    },
     "/api/v1/auth/users": {
       "get": {
         "tags": [
           "Auth"
         ],
-        "summary": "Daftar akun pengguna & petugas lapangan (Khusus Admin)",
+        "summary": "Daftar akun pengguna (Khusus Admin)",
         "security": [
           {
             "bearerAuth": []
@@ -797,7 +848,7 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Daftarkan akun petugas lapangan KKN atau admin baru (Khusus Admin)",
+        "summary": "Buat akun admin baru (Khusus Admin). Warga mendaftar sendiri lewat /auth/google",
         "security": [
           {
             "bearerAuth": []
@@ -821,25 +872,17 @@
                   "email": {
                     "type": "string",
                     "format": "email",
-                    "example": "petugas2@kemitir.id"
+                    "example": "admin2@kemitir.id"
                   },
                   "password": {
                     "type": "string",
                     "minLength": 8,
                     "maxLength": 128,
-                    "example": "PetugasBaru2026!"
+                    "example": "AdminBaru2026!"
                   },
                   "name": {
                     "type": "string",
-                    "example": "Petugas Lapangan Dusun 2"
-                  },
-                  "role": {
-                    "type": "string",
-                    "enum": [
-                      "petugas",
-                      "admin"
-                    ],
-                    "default": "petugas"
+                    "example": "Admin Desa Kemitir"
                   }
                 }
               }
@@ -1025,13 +1068,172 @@
         }
       }
     },
+    "/api/v1/layers/import-geojson": {
+      "post": {
+        "tags": [
+          "Layers"
+        ],
+        "summary": "Buat atau ganti layer vektor dari GeoJSON FeatureCollection EPSG:4326, maks 10 MB (Khusus Admin)",
+        "description": "Diproses langsung (tanpa antrean). Slug yang sudah ada diganti seluruh fiturnya. Koordinat di luar rentang lon/lat (mis. hasil ekspor UTM) ditolak dengan INVALID_GEOMETRY.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "slug",
+                  "name",
+                  "geojson"
+                ],
+                "properties": {
+                  "slug": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9-]+$",
+                    "example": "sumur-warga"
+                  },
+                  "name": {
+                    "type": "string",
+                    "example": "Sumur Warga Musim Kemarau"
+                  },
+                  "geojson": {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "features"
+                    ],
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "const": "FeatureCollection"
+                      },
+                      "features": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 50000
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Layer vektor tersimpan; data.layer berisi katalog layer"
+          },
+          "400": {
+            "description": "VALIDATION_ERROR atau INVALID_GEOMETRY"
+          },
+          "403": {
+            "description": "Hanya Admin"
+          },
+          "413": {
+            "description": "File lebih dari 10 MB"
+          }
+        }
+      }
+    },
+    "/api/v1/layers/register-pmtiles": {
+      "post": {
+        "tags": [
+          "Layers"
+        ],
+        "summary": "Daftarkan atau perbarui layer raster PMTiles Geodesi Opsi B (Khusus Admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "slug",
+                  "name",
+                  "pmtilesKey"
+                ],
+                "properties": {
+                  "slug": {
+                    "type": "string",
+                    "example": "orthofoto-rgb-kemitir"
+                  },
+                  "name": {
+                    "type": "string",
+                    "example": "Orthofoto Drone Desa Kemitir (RGB)"
+                  },
+                  "pmtilesKey": {
+                    "type": "string",
+                    "example": "pmtiles/orthofoto-rgb-kemitir.pmtiles"
+                  },
+                  "groupCode": {
+                    "type": "string",
+                    "example": "peta_dasar"
+                  },
+                  "layerCode": {
+                    "type": "string",
+                    "example": "L-06"
+                  },
+                  "defaultOpacity": {
+                    "type": "number",
+                    "example": 1
+                  },
+                  "minZoom": {
+                    "type": "integer",
+                    "example": 12
+                  },
+                  "maxZoom": {
+                    "type": "integer",
+                    "example": 18
+                  },
+                  "tileFormat": {
+                    "type": "string",
+                    "enum": [
+                      "webp",
+                      "png",
+                      "jpg"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Layer raster PMTiles berhasil didaftarkan"
+          },
+          "400": {
+            "description": "Validasi gagal / path traversal ditolak"
+          },
+          "403": {
+            "description": "Hanya Admin"
+          }
+        }
+      }
+    },
     "/api/v1/tiles/{layerSlug}/{z}/{x}/{y}.mvt": {
       "get": {
         "tags": [
           "Tiles"
         ],
-        "summary": "Ambil Mapbox Vector Tile (.mvt) untuk layer tertentu atau \"observations\"",
-        "description": "Menghasilkan binary Protobuf MVT (`application/vnd.mapbox-vector-tile`). Mendukung header `If-None-Match` untuk respons `304 Not Modified` dalam waktu O(1). Gunakan `layerSlug = \"observations\"` untuk memvisualisasikan titik observasi lapangan.",
+        "summary": "Ambil Mapbox Vector Tile (.mvt) untuk layer tertentu atau \"laporan\"",
+        "description": "Menghasilkan binary Protobuf MVT (`application/vnd.mapbox-vector-tile`). Mendukung header `If-None-Match` untuk respons `304 Not Modified` dalam waktu O(1). Gunakan `layerSlug = \"laporan\"` untuk titik laporan warga terverifikasi (lokasi dikaburkan; atribut: report_id, jenis_kondisi, severity, status, observed_at).",
         "parameters": [
           {
             "name": "layerSlug",
@@ -1118,12 +1320,12 @@
         }
       }
     },
-    "/api/v1/observations": {
+    "/api/v1/reports": {
       "get": {
         "tags": [
-          "Observations"
+          "Reports"
         ],
-        "summary": "Daftar observasi lapangan dengan Cursor Pagination O(log N), Filter BBox 2D, & Delta Sync",
+        "summary": "Daftar laporan warga TERVERIFIKASI (publik, lokasi dikaburkan ±50 m)",
         "parameters": [
           {
             "name": "limit",
@@ -1138,10 +1340,10 @@
           {
             "name": "cursor",
             "in": "query",
-            "description": "Cursor base64url dari `meta.nextCursor` halaman sebelumnya",
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "meta.nextCursor halaman sebelumnya"
           },
           {
             "name": "severity",
@@ -1159,25 +1361,15 @@
           {
             "name": "bbox",
             "in": "query",
-            "description": "Filter kotak batas WGS84: `minLng,minLat,maxLng,maxLat`",
             "schema": {
               "type": "string",
               "example": "110.28,-7.24,110.32,-7.20"
-            }
-          },
-          {
-            "name": "updatedSince",
-            "in": "query",
-            "description": "Filter ISO-8601 timestamp (`updated_at >= updatedSince`) untuk sinkronisasi delta offline mobile",
-            "schema": {
-              "type": "string",
-              "format": "date-time"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "Daftar observasi terpaginasi",
+            "description": "Laporan publik",
             "content": {
               "application/json": {
                 "schema": {
@@ -1193,7 +1385,72 @@
                         "items": {
                           "type": "array",
                           "items": {
-                            "$ref": "#/components/schemas/FieldObservation"
+                            "$ref": "#/components/schemas/PublicReport"
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PaginationMeta"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/mine": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "Laporan Saya — semua laporan milik warga yang login beserta status & catatan admin",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "meta.nextCursor halaman sebelumnya"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Laporan milik pelapor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/ReportDetail"
                           }
                         }
                       }
@@ -1206,25 +1463,149 @@
               }
             }
           },
-          "400": {
-            "description": "Parameter bbox atau updatedSince tidak valid"
+          "401": {
+            "description": "Belum login"
           }
         }
       }
     },
-    "/api/v1/observations/sync": {
-      "post": {
+    "/api/v1/reports/queue": {
+      "get": {
         "tags": [
-          "Observations"
+          "Reports"
         ],
-        "summary": "Batch Offline Sync idempoten berbasis client_id dengan Poison Pill Isolation (Petugas & Admin)",
-        "description": "Memvalidasi setiap item di dalam batch secara terisolasi sehingga 1 item yang rusak tidak menggagalkan item valid lainnya. Mendukung deduplikasi `clientId` di dalam batch yang sama, pencegahan timpa mundur (`observedAt` out-of-order guard), dan validasi kepemilikan `photoR2Key`.",
+        "summary": "Antrean verifikasi laporan (Khusus Admin)",
+        "description": "Filter (FR-REP-04): status, keparahan, dusun (adminUnitId dari GET /admin-units), periode kejadian (from/to).",
         "security": [
           {
             "bearerAuth": []
           },
           {
             "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "meta.nextCursor halaman sebelumnya"
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "normal",
+                "waspada",
+                "siaga",
+                "awas"
+              ]
+            }
+          },
+          {
+            "name": "adminUnitId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "observedAt ≥ from"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "observedAt ≤ to"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "terkirim",
+                "diverifikasi",
+                "ditindaklanjuti",
+                "selesai",
+                "ditolak",
+                "semua"
+              ],
+              "default": "terkirim"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Laporan beserta pelapornya",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/ReportDetail"
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/PaginationMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Bukan admin"
+          }
+        }
+      }
+    },
+    "/api/v1/reports/sync": {
+      "post": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "Kirim batch laporan dari antrean offline app warga (idempoten via clientId)",
+        "description": "Tiap item divalidasi terpisah; item rusak masuk `rejected` tanpa menggagalkan item lain. Laporan baru berstatus `terkirim` dan belum tampil publik sampai diverifikasi admin. Kirim ulang clientId yang sama memperbarui laporan selama masih `terkirim`.",
+        "security": [
+          {
+            "bearerAuth": []
           }
         ],
         "requestBody": {
@@ -1240,14 +1621,13 @@
                   "items": {
                     "type": "array",
                     "minItems": 1,
-                    "maxItems": 100,
+                    "maxItems": 50,
                     "items": {
                       "type": "object",
                       "required": [
                         "clientId",
-                        "category",
+                        "jenisKondisi",
                         "severity",
-                        "title",
                         "observedAt",
                         "lng",
                         "lat"
@@ -1257,9 +1637,8 @@
                           "type": "string",
                           "format": "uuid"
                         },
-                        "category": {
-                          "type": "string",
-                          "example": "sumur_warga"
+                        "jenisKondisi": {
+                          "$ref": "#/components/schemas/PublicReport/properties/jenisKondisi"
                         },
                         "severity": {
                           "type": "string",
@@ -1270,22 +1649,13 @@
                             "awas"
                           ]
                         },
-                        "title": {
+                        "keterangan": {
                           "type": "string",
-                          "example": "Sumur RT 02 Menyusut"
+                          "maxLength": 2000
                         },
-                        "notes": {
-                          "type": "string"
-                        },
-                        "properties": {
-                          "type": "object",
-                          "additionalProperties": true
-                        },
-                        "photoR2Key": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
+                        "kkTerdampak": {
+                          "type": "integer",
+                          "minimum": 0
                         },
                         "observedAt": {
                           "type": "string",
@@ -1294,14 +1664,20 @@
                         "lng": {
                           "type": "number",
                           "minimum": -180,
-                          "maximum": 180,
-                          "example": 110.295
+                          "maximum": 180
                         },
                         "lat": {
                           "type": "number",
                           "minimum": -90,
-                          "maximum": 90,
-                          "example": -7.226
+                          "maximum": 90
+                        },
+                        "photoKeys": {
+                          "type": "array",
+                          "maxItems": 3,
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Key dari /reports/photo-presign yang sudah diunggah"
                         }
                       }
                     }
@@ -1313,55 +1689,10 @@
         },
         "responses": {
           "200": {
-            "description": "Hasil sinkronisasi batch beserta daftar item yang berhasil dan ditolak",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "success": {
-                      "type": "boolean",
-                      "const": true
-                    },
-                    "data": {
-                      "type": "object",
-                      "properties": {
-                        "syncedCount": {
-                          "type": "integer",
-                          "example": 2
-                        },
-                        "items": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/FieldObservation"
-                          }
-                        },
-                        "rejected": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "index": {
-                                "type": "integer"
-                              },
-                              "clientId": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
-                              },
-                              "reason": {
-                                "type": "string"
-                              }
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
+            "description": "data: { syncedCount, items: ReportDetail[], rejected[] }"
+          },
+          "400": {
+            "description": "ALL_SYNC_ITEMS_INVALID"
           },
           "401": {
             "description": "Belum login"
@@ -1369,18 +1700,82 @@
         }
       }
     },
-    "/api/v1/observations/photo-presign": {
-      "post": {
+    "/api/v1/reports/{id}/status": {
+      "patch": {
         "tags": [
-          "Observations"
+          "Reports"
         ],
-        "summary": "Minta Presigned PUT URL R2 untuk unggah foto bukti lapangan",
+        "summary": "Verifikasi / tolak / tindak lanjuti laporan (Khusus Admin)",
+        "description": "Alur: terkirim → diverifikasi | ditolak; diverifikasi → ditindaklanjuti | ditolak; ditindaklanjuti → selesai. Menolak wajib menyertakan catatan. Setiap perubahan tercatat di status_history.",
         "security": [
           {
             "bearerAuth": []
           },
           {
             "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "status"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "diverifikasi",
+                      "ditindaklanjuti",
+                      "selesai",
+                      "ditolak"
+                    ]
+                  },
+                  "catatan": {
+                    "type": "string",
+                    "maxLength": 1000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "data.report = ReportDetail terbaru"
+          },
+          "404": {
+            "description": "REPORT_NOT_FOUND"
+          },
+          "409": {
+            "description": "INVALID_STATUS_TRANSITION"
+          }
+        }
+      }
+    },
+    "/api/v1/reports/photo-presign": {
+      "post": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "Siapkan key & uploadUrl foto laporan (langkah 1; lalu PUT file ke uploadUrl)",
+        "security": [
+          {
+            "bearerAuth": []
           }
         ],
         "requestBody": {
@@ -1414,170 +1809,79 @@
         },
         "responses": {
           "200": {
-            "description": "Presigned URL berhasil dibuat"
+            "description": "data.key (kirim di photoKeys saat sync), data.uploadUrl"
           }
         }
       }
     },
-    "/api/v1/imports/presign": {
-      "post": {
+    "/api/v1/reports/photo-upload": {
+      "put": {
         "tags": [
-          "Imports"
+          "Reports"
         ],
-        "summary": "Langkah 1 Import: Buat job & Presigned PUT URL untuk .zip Shapefile / .tif GeoTIFF (Khusus Admin)",
+        "summary": "Unggah foto (body biner JPEG/PNG/WebP, maks 10 MB) ke storage lewat backend (langkah 2)",
+        "description": "Foto yang belum ditautkan ke laporan hanya bisa dibuka pengunggah & admin; setelah laporannya diverifikasi, foto ikut publik.",
         "security": [
           {
             "bearerAuth": []
-          },
+          }
+        ],
+        "parameters": [
           {
-            "cookieAuth": []
+            "name": "key",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
           "required": true,
           "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "layerName",
-                  "layerSlug",
-                  "fileType",
-                  "fileSizeBytes"
-                ],
-                "properties": {
-                  "layerName": {
-                    "type": "string",
-                    "minLength": 2,
-                    "maxLength": 120,
-                    "example": "Jaringan Irigasi Kemitir"
-                  },
-                  "layerSlug": {
-                    "type": "string",
-                    "minLength": 2,
-                    "maxLength": 64,
-                    "pattern": "^[a-z0-9-]+$",
-                    "description": "Slug URL-safe (tidak boleh menggunakan kata kunci sistem seperti \"observations\").",
-                    "example": "irigasi-kemitir"
-                  },
-                  "fileType": {
-                    "type": "string",
-                    "enum": [
-                      "shapefile_zip",
-                      "geotiff"
-                    ]
-                  },
-                  "fileSizeBytes": {
-                    "type": "integer",
-                    "minimum": 64,
-                    "maximum": 209715200,
-                    "example": 51200
-                  }
-                }
-              }
-            }
+            "image/jpeg": {},
+            "image/png": {},
+            "image/webp": {}
           }
         },
         "responses": {
-          "201": {
-            "description": "Job dibuat dengan status pending_upload beserta uploadUrl"
+          "200": {
+            "description": "Foto tersimpan"
           },
           "400": {
-            "description": "Slug dicadangkan sistem atau ukuran file tidak valid"
+            "description": "Key bukan milik pengguna, ukuran, atau magic bytes tidak valid"
           },
-          "403": {
-            "description": "Bukan Admin"
+          "413": {
+            "description": "Lebih dari 10 MB"
           }
         }
       }
     },
-    "/api/v1/imports/{id}/enqueue": {
-      "post": {
+    "/api/v1/admin-units": {
+      "get": {
         "tags": [
-          "Imports"
+          "Reports"
         ],
-        "summary": "Langkah 2 Import: Validasi Magic Bytes & EOCD ZIP (Anti Zip-Bomb/Zip-Slip) lalu masukkan ke antrean worker",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "cookieAuth": []
-          }
-        ],
+        "summary": "Daftar wilayah (desa/dusun/RW/RT) untuk filter laporan & dashboard (publik)",
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
+            "name": "level",
+            "in": "query",
             "schema": {
               "type": "string",
-              "format": "uuid"
+              "enum": [
+                "desa",
+                "dusun",
+                "rw",
+                "rt",
+                "grid"
+              ]
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "File lolos validasi keamanan & masuk antrean pending"
-          },
-          "400": {
-            "description": "File ditolak oleh Zip-Guard (INVALID_MAGIC_BYTES / ZIP_BOMB_DETECTED / ZIP_SLIP_DETECTED / MISSING_SHAPEFILE_COMPONENTS)"
-          }
-        }
-      }
-    },
-    "/api/v1/imports": {
-      "get": {
-        "tags": [
-          "Imports"
-        ],
-        "summary": "Daftar riwayat import jobs (Khusus Admin)",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "cookieAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Daftar import jobs"
-          }
-        }
-      }
-    },
-    "/api/v1/imports/{id}": {
-      "get": {
-        "tags": [
-          "Imports"
-        ],
-        "summary": "Polling status satu import job (Khusus Admin)",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "cookieAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Detail status import job"
-          },
-          "404": {
-            "description": "Job tidak ditemukan"
+            "description": "data.items: { id, kode, nama, level, parentId }[] urut kode"
           }
         }
       }
@@ -1821,6 +2125,75 @@
         }
       }
     },
+    "/api/v1/raster-tiles/{layerSlug}/{z}/{x}/{y}.{ext}": {
+      "get": {
+        "tags": [
+          "Tiles"
+        ],
+        "summary": "Sajikan tile raster HTTPS XYZ (.webp/.png) dari arsip tunggal .pmtiles (Opsi B)",
+        "parameters": [
+          {
+            "name": "layerSlug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "z",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "x",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "y",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "ext",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "webp",
+                "png",
+                "jpg"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Binary raster tile (image/webp atau image/png)"
+          },
+          "204": {
+            "description": "Tile kosong / di luar cakupan arsip"
+          },
+          "304": {
+            "description": "Not Modified (ETag cocok)"
+          },
+          "404": {
+            "description": "Layer atau arsip PMTiles tidak ditemukan"
+          }
+        }
+      }
+    },
     "/api/v1/summaries/drought": {
       "get": {
         "tags": [
@@ -1829,7 +2202,7 @@
         "summary": "Ringkasan statistik tingkat kekeringan Desa Kemitir (O(R) dari Materialized View)",
         "responses": {
           "200": {
-            "description": "Ringkasan jumlah observasi per tingkat keparahan & jumlah layer publik",
+            "description": "Ringkasan jumlah laporan warga TERVERIFIKASI per tingkat keparahan & jumlah layer publik",
             "content": {
               "application/json": {
                 "schema": {
@@ -1842,9 +2215,9 @@
                     "data": {
                       "type": "object",
                       "properties": {
-                        "totalObservations": {
+                        "totalReports": {
                           "type": "integer",
-                          "example": 4
+                          "example": 3
                         },
                         "bySeverity": {
                           "type": "object",

@@ -1,17 +1,16 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
-import {
-  computeGeoJsonBBox,
-  getSqliteDb,
-  getSqliteStmt,
-  resetSqliteForTests,
-} from '../src/db/client'
-import { runMigrations } from '../src/db/migrate'
-import { SEED_IDS, seedDatabase } from '../src/db/seed'
+import { clearAllTileCache } from '../src/infrastructure/cache/tileCache'
+import { getOwnerPool } from '../src/infrastructure/database/client'
+import { getLayerBySlug } from '../src/usecases/layer/getLayer'
+import { listLayers } from '../src/usecases/layer/listLayers'
+import { updateLayer } from '../src/usecases/layer/updateLayer'
+import { computeGeoJsonBBox } from '../src/utils/geojson'
+import { SEED_IDS, seedDatabase } from '../src/infrastructure/database/seed'
+import { execTestSql, resetTestDatabase } from './helpers/db'
 
-describe('Chapter 2 — Iterative BBox O(V) & Prepared Statement Cache O(1)', () => {
+describe('Chapter 2 — Iterative BBox O(V) & Indeks GiST PostGIS', () => {
   beforeEach(async () => {
-    resetSqliteForTests(':memory:')
-    await runMigrations()
+    await resetTestDatabase()
   })
 
   test('computeGeoJsonBBox menghitung bbox secara iteratif O(V) untuk Point dan MultiPolygon', () => {
@@ -47,17 +46,34 @@ describe('Chapter 2 — Iterative BBox O(V) & Prepared Statement Cache O(1)', ()
     expect(multiPolyBBox).toEqual([110.28, -7.24, 110.35, -7.19])
   })
 
-  test('getSqliteStmt mengembalikan instance Statement yang sama dari cache dalam O(1)', () => {
-    const sql = 'SELECT id, email, role FROM users WHERE email = ?'
-    const stmt1 = getSqliteStmt(sql)
-    const stmt2 = getSqliteStmt(sql)
-    expect(stmt1).toBe(stmt2)
+  test('setiap kolom geometry memiliki indeks GiST', async () => {
+    const geomColumns = (await execTestSql(
+      `SELECT f_table_name AS table_name, f_geometry_column AS column_name
+       FROM geometry_columns
+       WHERE f_table_schema = 'public'`
+    )) as { table_name: string; column_name: string }[]
+    expect(geomColumns.length).toBeGreaterThanOrEqual(2)
+
+    const gistIndexes = (await execTestSql(
+      `SELECT tablename, indexdef FROM pg_indexes
+       WHERE schemaname = 'public' AND indexdef ILIKE '%USING gist%'`
+    )) as { tablename: string; indexdef: string }[]
+
+    for (const col of geomColumns) {
+      const hasGist = gistIndexes.some(
+        (idx) => idx.tablename === col.table_name && idx.indexdef.includes(`(${col.column_name})`)
+      )
+      expect(`${col.table_name}.${col.column_name}:${hasGist}`).toBe(
+        `${col.table_name}.${col.column_name}:true`
+      )
+    }
   })
 })
 
-describe('Chapter 2 — Seeding Idempotensi & R*Tree Spatial Index O(log N + M)', () => {
-  beforeEach(() => {
-    resetSqliteForTests(':memory:')
+describe('Chapter 2 — Seeding Idempotensi, Filter BBox GiST & Visibilitas Layer', () => {
+  beforeEach(async () => {
+    await resetTestDatabase()
+    clearAllTileCache()
   })
 
   test('seedDatabase mengisi data Desa Kemitir secara idempoten tanpa duplikasi', async () => {
@@ -65,54 +81,81 @@ describe('Chapter 2 — Seeding Idempotensi & R*Tree Spatial Index O(log N + M)'
     // Panggil kedua kali untuk membuktikan idempotensi
     await seedDatabase()
 
-    const db = getSqliteDb()
-    const userCount = db.query<{ cnt: number }, []>('SELECT COUNT(*) AS cnt FROM users').get()
-    const layerCount = db
-      .query<{ cnt: number }, []>('SELECT COUNT(*) AS cnt FROM spatial_layers')
-      .get()
-    const featureCount = db
-      .query<{ cnt: number }, []>('SELECT COUNT(*) AS cnt FROM vector_features')
-      .get()
-    const obsCount = db
-      .query<{ cnt: number }, []>('SELECT COUNT(*) AS cnt FROM field_observations')
-      .get()
+    const [counts] = (await execTestSql(
+      `SELECT
+         (SELECT COUNT(*)::int FROM users) AS users,
+         (SELECT COUNT(*)::int FROM spatial_layers) AS layers,
+         (SELECT COUNT(*)::int FROM vector_features) AS features,
+         (SELECT COUNT(*)::int FROM drought_reports) AS reports`
+    )) as { users: number; layers: number; features: number; reports: number }[]
 
-    expect(userCount?.cnt).toBe(2)
-    expect(layerCount?.cnt).toBe(1)
-    expect(featureCount?.cnt).toBe(3)
-    expect(obsCount?.cnt).toBe(4)
+    expect(counts.users).toBe(2) // admin + warga contoh
+    expect(counts.layers).toBe(1)
+    expect(counts.features).toBe(3)
+    expect(counts.reports).toBe(4)
   })
 
-  test('pencarian spasial menggunakan R*Tree Virtual Table Index O(log N + M), bukan full table scan', async () => {
+  test('filter bounding box (&&) memakai indeks GiST dan hanya mengembalikan fitur yang berpotongan', async () => {
     await seedDatabase()
 
     const spatialSql = `
       SELECT vf.id, vf.properties
       FROM vector_features vf
-      INNER JOIN vector_features_rtree rt ON vf.id = rt.id
-      WHERE vf.layer_id = ?
-        AND rt.max_lng >= ? AND rt.min_lng <= ?
-        AND rt.max_lat >= ? AND rt.min_lat <= ?
+      WHERE vf.layer_id = $1::uuid
+        AND vf.geom && ST_MakeEnvelope($2, $3, $4, $5, 4326)
     `
+    const params = [SEED_IDS.dusunLayerId, 110.286, -7.234, 110.29, -7.228]
 
-    const db = getSqliteDb()
-    const planRows = db
-      .query<{ detail: string }, [string, number, number, number, number]>(
-        `EXPLAIN QUERY PLAN ${spatialSql}`
-      )
-      .all(SEED_IDS.dusunLayerId, 110.286, 110.290, -7.234, -7.228)
-
-    const planText = planRows.map((r) => r.detail).join(' | ')
-    // Pastikan query planner SQLite menggunakan VIRTUAL TABLE INDEX dari R*Tree
-    expect(planText).toContain('VIRTUAL TABLE INDEX')
+    // Tabel seed sangat kecil sehingga planner memilih seq scan; matikan agar terbukti indeks GiST dapat dipakai.
+    // Diuji dengan akun pemilik: di bawah akun API, policy RLS vector_features (fitur ikut visibilitas layer)
+    // membuat PostgreSQL menahan operator && yang tidak "leakproof", sehingga planner memakai indeks layer_id.
+    const planText = await getOwnerPool().begin(async (tx) => {
+      await tx.unsafe(`SET LOCAL enable_seqscan = off`)
+      const planRows = (await tx.unsafe(`EXPLAIN ${spatialSql}`, params)) as {
+        'QUERY PLAN': string
+      }[]
+      return planRows.map((r) => r['QUERY PLAN']).join(' | ')
+    })
+    expect(planText).toContain('idx_vector_features_geom')
 
     // Hanya Dusun Krajan Kemitir (KMT-01: 110.285..110.298, -7.235..-7.222) yang berpotongan dengan bbox sempit ini
-    const stmt = getSqliteStmt<{ id: number; properties: string }, [string, number, number, number, number]>(
-      spatialSql
-    )
-    const matched = stmt.all(SEED_IDS.dusunLayerId, 110.286, 110.290, -7.234, -7.228)
+    const matched = (await execTestSql(spatialSql, params)) as {
+      properties: { kode_dusun: string }
+    }[]
     expect(matched.length).toBe(1)
-    const props = JSON.parse(matched[0].properties) as { kode_dusun: string }
-    expect(props.kode_dusun).toBe('KMT-01')
+    expect(matched[0].properties.kode_dusun).toBe('KMT-01')
+  })
+
+  test('kolom JSONB tersimpan sebagai objek/array asli, bukan string JSON dobel-encode', async () => {
+    await seedDatabase()
+    await updateLayer(
+      SEED_IDS.dusunLayerId,
+      { metadata: { sumber: 'Tim Geodesi KKN' }, styleConfig: { strokeColor: '#083A26' } },
+      { userId: SEED_IDS.adminUserId, role: 'admin' }
+    )
+
+    const [types] = (await execTestSql(
+      `SELECT
+         (SELECT COUNT(*)::int FROM vector_features WHERE jsonb_typeof(properties) <> 'object') AS bad_features,
+         (SELECT COUNT(*)::int FROM spatial_layers
+            WHERE jsonb_typeof(bbox) <> 'array'
+               OR jsonb_typeof(style_config) <> 'object'
+               OR jsonb_typeof(metadata) <> 'object') AS bad_layers`
+    )) as { bad_features: number; bad_layers: number }[]
+
+    expect(types).toEqual({ bad_features: 0, bad_layers: 0 })
+  })
+
+  test('layer privat (is_public = false) tidak terlihat oleh anon, tetapi tetap terlihat oleh admin', async () => {
+    await seedDatabase()
+    const adminRls = { userId: SEED_IDS.adminUserId, role: 'admin' as const }
+
+    await updateLayer(SEED_IDS.dusunLayerId, { isPublic: false }, adminRls)
+
+    expect(await listLayers()).toHaveLength(0)
+    expect(await getLayerBySlug('batas-dusun-kemitir')).toBeNull()
+
+    expect(await listLayers(adminRls)).toHaveLength(1)
+    expect(await getLayerBySlug('batas-dusun-kemitir', adminRls)).not.toBeNull()
   })
 })

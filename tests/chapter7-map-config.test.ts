@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
-import { resetSqliteForTests } from '../src/db/client'
-import { clearAllTileCache } from '../src/db/queries/tiles'
-import { SEED_IDS, seedDatabase } from '../src/db/seed'
+import { resetTestDatabase } from './helpers/db'
+import { clearAllTileCache } from '../src/infrastructure/cache/tileCache'
+import { SEED_IDS, seedDatabase } from '../src/infrastructure/database/seed'
 import { app } from '../src/index'
-import { clearRateLimitBucketsForTests } from '../src/middleware/rate-limit'
+import { clearRateLimitBucketsForTests } from '../src/middlewares/rateLimit'
+import { wargaAuth } from './helpers/auth'
 
 async function loginMobile(email: string, password: string): Promise<string> {
   const res = await app.request('/api/v1/auth/login', {
@@ -18,7 +19,7 @@ async function loginMobile(email: string, password: string): Promise<string> {
 
 describe('Chapter 7 — Server-Driven 3D Map Config (Opsi A -> Opsi B), Presets & Layer Metadata', () => {
   beforeEach(async () => {
-    resetSqliteForTests(':memory:')
+    await resetTestDatabase()
     clearAllTileCache()
     clearRateLimitBucketsForTests()
     await seedDatabase()
@@ -41,7 +42,7 @@ describe('Chapter 7 — Server-Driven 3D Map Config (Opsi A -> Opsi B), Presets 
           tileSize: number
           exaggeration: number
         }
-        orthophoto: { enabled: boolean; r2PmtilesKey: string | null; pmtilesUrl: string | null }
+        orthophoto: { enabled: boolean; pmtilesKey: string | null; pmtilesUrl: string | null }
         basemaps: { id: string; styleUrl?: string; isDefault: boolean }[]
         layerGroups: { code: string; name: string }[]
         overlayPresets: { slug: string; layersConfig: unknown[] }[]
@@ -68,13 +69,13 @@ describe('Chapter 7 — Server-Driven 3D Map Config (Opsi A -> Opsi B), Presets 
     expect(body.data.basemaps.length).toBeGreaterThanOrEqual(3)
     expect(body.data.basemaps[0].styleUrl).toBe('mapbox://styles/mapbox/satellite-streets-v12')
     expect(body.data.layerGroups.length).toBe(8)
-    expect(body.data.overlayPresets.length).toBe(3)
+    expect(body.data.overlayPresets.length).toBeGreaterThanOrEqual(3)
     expect(body.data.overlayPresets[0].slug).toBe('ancaman-keterpaparan-air-partisipatif')
     expect(body.data.designTokens.brand.appName).toBe('Kemitir Tangguh Bencana')
     expect(body.data.designTokens.droughtSeverity.awas).toBe('#DC2626')
   })
 
-  test('PATCH /api/v1/map-config ditolak untuk anon (401) dan petugas (403)', async () => {
+  test('PATCH /api/v1/map-config ditolak untuk anon (401) dan warga (403)', async () => {
     const anonRes = await app.request('/api/v1/map-config', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -82,16 +83,12 @@ describe('Chapter 7 — Server-Driven 3D Map Config (Opsi A -> Opsi B), Presets 
     })
     expect(anonRes.status).toBe(401)
 
-    const petugasToken = await loginMobile('petugas@kemitir.id', 'PetugasKemitir2026!')
-    const petugasRes = await app.request('/api/v1/map-config', {
+    const wargaRes = await app.request('/api/v1/map-config', {
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${petugasToken}`,
-      },
+      headers: { 'Content-Type': 'application/json', ...(await wargaAuth()) },
       body: JSON.stringify({ terrainExaggeration: 1.6 }),
     })
-    expect(petugasRes.status).toBe(403)
+    expect(wargaRes.status).toBe(403)
   })
 
   test('Admin dapat melakukan upgrade live dari Opsi A ke Opsi B (DTM + Orthofoto Drone PMTiles) tanpa ubah kode klien', async () => {

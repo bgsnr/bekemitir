@@ -1,15 +1,20 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
-import { resetSqliteForTests } from '../src/db/client'
-import { listSpatialLayers, updateSpatialLayer } from '../src/db/queries/layers'
-import { listObservations, syncObservationsBatch } from '../src/db/queries/observations'
-import { getDroughtSummary } from '../src/db/queries/summaries'
-import { clearAllTileCache, getLayerTileMvt } from '../src/db/queries/tiles'
-import { SEED_IDS, seedDatabase } from '../src/db/seed'
-import { isValidTileCoord, lngLatToTileXY, tileToBBox } from '../src/lib/mvt-lite'
+import { resetTestDatabase } from './helpers/db'
+import { clearAllTileCache } from '../src/infrastructure/cache/tileCache'
+import { listLayers } from '../src/usecases/layer/listLayers'
+import { updateLayer } from '../src/usecases/layer/updateLayer'
+import { listPublicReports } from '../src/usecases/report/listReports'
+import { syncReports } from '../src/usecases/report/syncReports'
+import { changeReportStatus } from '../src/usecases/report/updateReportStatus'
+import { getDroughtSummary } from '../src/usecases/summary/getDroughtSummary'
+import { getVectorTile } from '../src/usecases/tile/getVectorTile'
+import { SEED_IDS, seedDatabase } from '../src/infrastructure/database/seed'
+import { decodeReportCursor } from '../src/utils/reportCursor'
+import { isValidTileCoord, lngLatToTileXY, tileToBBox } from '../src/utils/tileMath'
 
-describe('Chapter 3 — Web Mercator Tile Math O(1) & MVT Protobuf Encoder O(V + P)', () => {
+describe('Chapter 3 — Web Mercator Tile Math O(1) & MVT PostGIS ST_AsMVT', () => {
   beforeEach(async () => {
-    resetSqliteForTests(':memory:')
+    await resetTestDatabase()
     clearAllTileCache()
     await seedDatabase()
   })
@@ -27,11 +32,11 @@ describe('Chapter 3 — Web Mercator Tile Math O(1) & MVT Protobuf Encoder O(V +
     expect(-7.228).toBeLessThanOrEqual(maxLat)
   })
 
-  test('getLayerTileMvt menghasilkan binary MVT valid, melayani Cache Hit O(1), dan mengembalikan ETag', async () => {
+  test('getVectorTile menghasilkan binary MVT valid, melayani Cache Hit O(1), dan mengembalikan ETag', async () => {
     const { x, y } = lngLatToTileXY(110.295, -7.228, 14)
 
-    // Request pertama -> Cache Miss (query R*Tree + encode MVT)
-    const first = await getLayerTileMvt('batas-dusun-kemitir', 14, x, y)
+    // Request pertama -> Cache Miss (query GiST + ST_AsMVT)
+    const first = await getVectorTile('batas-dusun-kemitir', 14, x, y)
     expect(first).not.toBeNull()
     expect(first!.cacheHit).toBe(false)
     expect(first!.buffer.byteLength).toBeGreaterThan(20)
@@ -43,28 +48,29 @@ describe('Chapter 3 — Web Mercator Tile Math O(1) & MVT Protobuf Encoder O(V +
     expect(textDecoded).toContain('status_kekeringan')
 
     // Request kedua pada koordinat yang sama -> Cache Hit O(1) dengan ETag identik
-    const second = await getLayerTileMvt('batas-dusun-kemitir', 14, x, y)
+    const second = await getVectorTile('batas-dusun-kemitir', 14, x, y)
     expect(second).not.toBeNull()
     expect(second!.cacheHit).toBe(true)
     expect(second!.etag).toBe(first!.etag)
 
     // Tile di luar area Desa Kemitir (misal z=14, x=0, y=0) -> buffer kosong 0 byte
-    const emptyTile = await getLayerTileMvt('batas-dusun-kemitir', 14, 0, 0)
+    const emptyTile = await getVectorTile('batas-dusun-kemitir', 14, 0, 0)
     expect(emptyTile).not.toBeNull()
     expect(emptyTile!.buffer.byteLength).toBe(0)
   })
 
-  test('getLayerTileMvt untuk layer observations dan invalidasi otomatis saat update layer', async () => {
+  test('getVectorTile untuk layer laporan dan invalidasi otomatis saat update layer', async () => {
     const { x, y } = lngLatToTileXY(110.304, -7.228, 14)
-    const obsTile = await getLayerTileMvt('observations', 14, x, y)
-    expect(obsTile).not.toBeNull()
-    expect(obsTile!.buffer.byteLength).toBeGreaterThan(20)
+    const reportTile = await getVectorTile('laporan', 14, x, y)
+    expect(reportTile).not.toBeNull()
+    expect(reportTile!.buffer.byteLength).toBeGreaterThan(20)
+    expect(new TextDecoder().decode(reportTile!.buffer)).toContain('jenis_kondisi')
 
-    const layers = await listSpatialLayers()
+    const layers = await listLayers()
     expect(layers.length).toBe(1)
     expect(layers[0].tileUrlTemplate).toBe('/api/v1/tiles/batas-dusun-kemitir/{z}/{x}/{y}.mvt')
 
-    const updated = await updateSpatialLayer(
+    const updated = await updateLayer(
       SEED_IDS.dusunLayerId,
       { name: 'Batas Dusun Kemitir (Updated)' },
       { userId: SEED_IDS.adminUserId, role: 'admin' }
@@ -75,87 +81,68 @@ describe('Chapter 3 — Web Mercator Tile Math O(1) & MVT Protobuf Encoder O(V +
 
 describe('Chapter 3 — Cursor Pagination O(log N + L) & Batch Offline Sync O(B log N)', () => {
   beforeEach(async () => {
-    resetSqliteForTests(':memory:')
+    await resetTestDatabase()
     clearAllTileCache()
     await seedDatabase()
   })
 
-  test('listObservations mendukung cursor pagination O(log N + L) dan filter R*Tree bbox', async () => {
-    // Halaman 1 (limit 2 dari total 4 observasi)
-    const page1 = await listObservations({ limit: 2 })
+  test('listPublicReports hanya laporan terverifikasi, cursor pagination, dan filter bbox', async () => {
+    // Seed: 4 laporan, 3 sudah diverifikasi/ditindaklanjuti (publik), 1 masih terkirim
+    const page1 = await listPublicReports({ limit: 2 })
     expect(page1.items.length).toBe(2)
     expect(page1.nextCursor).not.toBeNull()
 
-    // Halaman 2 menggunakan nextCursor dari halaman 1
-    const page2 = await listObservations({ limit: 2, cursor: page1.nextCursor! })
-    expect(page2.items.length).toBe(2)
+    const page2 = await listPublicReports({ limit: 2, cursor: decodeReportCursor(page1.nextCursor!) })
+    expect(page2.items.length).toBe(1)
     expect(page2.nextCursor).toBeNull()
 
-    // Tidak boleh ada duplikasi ID antara halaman 1 dan halaman 2
     const ids1 = new Set(page1.items.map((i) => i.id))
-    for (const item of page2.items) {
-      expect(ids1.has(item.id)).toBe(false)
-    }
+    for (const item of page2.items) expect(ids1.has(item.id)).toBe(false)
+    expect([...page1.items, ...page2.items].every((i) => i.status !== 'terkirim')).toBe(true)
 
-    // Filter bbox sempit di sekitar titik observasi pertama (110.304, -7.228)
-    const bboxFiltered = await listObservations({
-      bbox: [110.300, -7.230, 110.306, -7.226],
-    })
+    // Filter bbox sempit di sekitar laporan pertama (110.304, -7.228; dikaburkan maks ±50 m)
+    const bboxFiltered = await listPublicReports({ limit: 25, bbox: [110.3, -7.23, 110.306, -7.226] })
     expect(bboxFiltered.items.length).toBe(1)
-    expect(bboxFiltered.items[0].category).toBe('mata_air')
+    expect(bboxFiltered.items[0].jenisKondisi).toBe('sumber_air_kering')
   })
 
-  test('syncObservationsBatch bersifat idempoten terhadap client_id dan memperbarui summary', async () => {
-    const petugasRls = { userId: SEED_IDS.petugasUserId, role: 'petugas' as const }
+  test('syncReports idempoten terhadap clientId; ringkasan publik baru berubah setelah diverifikasi admin', async () => {
+    const wargaRls = { userId: SEED_IDS.wargaUserId, role: 'warga' as const }
+    const adminRls = { userId: SEED_IDS.adminUserId, role: 'admin' as const }
     const offlineClientId = '99999999-9999-4999-8999-999999999901'
+    const item = {
+      clientId: offlineClientId,
+      jenisKondisi: 'sumber_air_kering' as const,
+      severity: 'waspada' as const,
+      keterangan: 'Embung Kemitir Utara menyusut',
+      observedAt: '2026-10-20T06:00:00.000Z',
+      lng: 110.299,
+      lat: -7.22,
+    }
 
-    // Kiriman pertama dari antrean offline mobile
-    const sync1 = await syncObservationsBatch(
-      [
-        {
-          clientId: offlineClientId,
-          category: 'embung',
-          severity: 'waspada',
-          title: 'Embung Kemitir Utara Menyusut',
-          notes: 'Tinggi muka air turun 50cm',
-          properties: { tma_cm: 120 },
-          observedAt: '2026-10-20T06:00:00.000Z',
-          lng: 110.299,
-          lat: -7.220,
-        },
-      ],
-      petugasRls
-    )
+    const sync1 = await syncReports([item], wargaRls)
     expect(sync1.syncedCount).toBe(1)
+    expect(sync1.items[0].status).toBe('terkirim')
+    // Laporan terkirim belum masuk ringkasan publik
+    expect((await getDroughtSummary()).totalReports).toBe(3)
 
-    const summaryAfterInsert = await getDroughtSummary()
-    expect(summaryAfterInsert.totalObservations).toBe(5)
-    expect(summaryAfterInsert.bySeverity.waspada).toBe(2)
-
-    // Kiriman ulang clientId yang sama (retry jaringan) dengan perubahan severity -> 'siaga'
-    const sync2 = await syncObservationsBatch(
-      [
-        {
-          clientId: offlineClientId,
-          category: 'embung',
-          severity: 'siaga',
-          title: 'Embung Kemitir Utara Menyusut Parah',
-          notes: 'Tinggi muka air turun 90cm',
-          properties: { tma_cm: 80 },
-          observedAt: '2026-10-20T08:00:00.000Z',
-          lng: 110.299,
-          lat: -7.220,
-        },
-      ],
-      petugasRls
+    // Kiriman ulang clientId yang sama (retry jaringan) dengan severity diperbarui
+    const sync2 = await syncReports(
+      [{ ...item, severity: 'siaga', observedAt: '2026-10-20T08:00:00.000Z' }],
+      wargaRls
     )
     expect(sync2.syncedCount).toBe(1)
     expect(sync2.items[0].severity).toBe('siaga')
+    expect(sync2.items[0].id).toBe(sync1.items[0].id)
 
-    // Total observasi tetap 5 (idempoten, tidak mengganda!)
-    const summaryAfterRetry = await getDroughtSummary()
-    expect(summaryAfterRetry.totalObservations).toBe(5)
-    expect(summaryAfterRetry.bySeverity.waspada).toBe(1)
-    expect(summaryAfterRetry.bySeverity.siaga).toBe(2)
+    const verified = await changeReportStatus(
+      { reportId: sync1.items[0].id, to: 'diverifikasi', catatan: '' },
+      adminRls
+    )
+    expect(verified.status).toBe('ok')
+
+    const summary = await getDroughtSummary()
+    expect(summary.totalReports).toBe(4)
+    expect(summary.bySeverity.siaga).toBe(2)
   })
 })

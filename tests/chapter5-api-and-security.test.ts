@@ -1,15 +1,16 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
-import { getSqliteStmt, resetSqliteForTests } from '../src/db/client'
-import { clearAllTileCache } from '../src/db/queries/tiles'
-import { seedDatabase } from '../src/db/seed'
+import { execTestSql, resetTestDatabase } from './helpers/db'
+import { clearAllTileCache } from '../src/infrastructure/cache/tileCache'
+import { seedDatabase } from '../src/infrastructure/database/seed'
 import { app } from '../src/index'
-import { hashTokenSha256 } from '../src/lib/crypto'
-import { lngLatToTileXY } from '../src/lib/mvt-lite'
-import { clearRateLimitBucketsForTests } from '../src/middleware/rate-limit'
+import { hashTokenSha256 } from '../src/utils/crypto'
+import { lngLatToTileXY } from '../src/utils/tileMath'
+import { clearRateLimitBucketsForTests } from '../src/middlewares/rateLimit'
+import { reportItem, syncReports, wargaAuth } from './helpers/auth'
 
 describe('Chapter 5 — Security Headers, O(1) CORS Allowlist & Rate Limiter', () => {
   beforeEach(async () => {
-    resetSqliteForTests(':memory:')
+    await resetTestDatabase()
     clearAllTileCache()
     clearRateLimitBucketsForTests()
     await seedDatabase()
@@ -31,6 +32,22 @@ describe('Chapter 5 — Security Headers, O(1) CORS Allowlist & Rate Limiter', (
       headers: { Origin: 'https://evil-attacker.com' },
     })
     expect(evilRes.headers.get('Access-Control-Allow-Origin')).toBeNull()
+  })
+
+  test('rate limit memisahkan bucket per IP socket saat TRUST_PROXY=false', async () => {
+    const fakeServer = (address: string) => ({ requestIP: () => ({ address }) })
+    const hitLogin = (address: string) =>
+      app.request(
+        '/api/v1/auth/login',
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+        fakeServer(address)
+      )
+
+    for (let i = 0; i < 10; i++) {
+      expect((await hitLogin('10.0.0.1')).status).not.toBe(429)
+    }
+    expect((await hitLogin('10.0.0.1')).status).toBe(429)
+    expect((await hitLogin('10.0.0.2')).status).not.toBe(429)
   })
 
   test('menolak payload JSON > 1 MB dengan 413 PAYLOAD_TOO_LARGE dalam O(1)', async () => {
@@ -76,7 +93,7 @@ describe('Chapter 5 — Security Headers, O(1) CORS Allowlist & Rate Limiter', (
 
 describe('Chapter 5 — Dual-Client Auth (Web Cookie vs Mobile Token) & Token Reuse Detection', () => {
   beforeEach(async () => {
-    resetSqliteForTests(':memory:')
+    await resetTestDatabase()
     clearAllTileCache()
     clearRateLimitBucketsForTests()
     await seedDatabase()
@@ -104,8 +121,8 @@ describe('Chapter 5 — Dual-Client Auth (Web Cookie vs Mobile Token) & Token Re
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        email: 'petugas@kemitir.id',
-        password: 'PetugasKemitir2026!',
+        email: 'admin@kemitir.id',
+        password: 'AdminKemitir2026!',
         clientType: 'mobile',
       }),
     })
@@ -117,7 +134,7 @@ describe('Chapter 5 — Dual-Client Auth (Web Cookie vs Mobile Token) & Token Re
     expect(mobileBody.success).toBe(true)
     expect(mobileBody.data.accessToken).toBeDefined()
     expect(mobileBody.data.refreshToken).toBeDefined()
-    expect(mobileBody.data.user.role).toBe('petugas')
+    expect(mobileBody.data.user.role).toBe('admin')
 
     // Akses /api/v1/auth/me dengan Bearer token mobile
     const meRes = await app.request('/api/v1/auth/me', {
@@ -131,8 +148,8 @@ describe('Chapter 5 — Dual-Client Auth (Web Cookie vs Mobile Token) & Token Re
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        email: 'petugas@kemitir.id',
-        password: 'PetugasKemitir2026!',
+        email: 'admin@kemitir.id',
+        password: 'AdminKemitir2026!',
         clientType: 'mobile',
       }),
     })
@@ -164,9 +181,10 @@ describe('Chapter 5 — Dual-Client Auth (Web Cookie vs Mobile Token) & Token Re
     // 2. Simulasikan waktu telah lewat 30 detik (melewati Grace Window 15 detik):
     const rt1Hash = hashTokenSha256(rt1)
     const pastIso = new Date(Date.now() - 30_000).toISOString()
-    getSqliteStmt<unknown, [string, string]>(
-      `UPDATE refresh_tokens SET revoked_at = ? WHERE token_hash = ?`
-    ).run(pastIso, rt1Hash)
+    await execTestSql(
+      `UPDATE refresh_tokens SET revoked_at = $1::timestamptz WHERE token_hash = $2`,
+      [pastIso, rt1Hash]
+    )
 
     // Penyerang mencoba memakai ulang rt1 di luar Grace Window -> Reuse Detection aktif!
     const replayRes = await app.request('/api/v1/auth/refresh', {
@@ -190,7 +208,7 @@ describe('Chapter 5 — Dual-Client Auth (Web Cookie vs Mobile Token) & Token Re
 
 describe('Chapter 5 — Spatial Routes, ETag 304 Not Modified, RBAC, & Offline Sync', () => {
   beforeEach(async () => {
-    resetSqliteForTests(':memory:')
+    await resetTestDatabase()
     clearAllTileCache()
     clearRateLimitBucketsForTests()
     await seedDatabase()
@@ -216,77 +234,46 @@ describe('Chapter 5 — Spatial Routes, ETag 304 Not Modified, RBAC, & Offline S
     expect(res304.headers.get('X-Tile-Cache')).toBe('HIT')
   })
 
-  test('RBAC & Offline Sync: petugas bisa sync observasi tapi ditolak di endpoint admin /imports', async () => {
-    const loginRes = await app.request('/api/v1/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'petugas@kemitir.id',
-        password: 'PetugasKemitir2026!',
-        clientType: 'mobile',
-      }),
-    })
-    const { accessToken } = ((await loginRes.json()) as { data: { accessToken: string } }).data
+  test('RBAC & Offline Sync: warga bisa sync laporan tapi ditolak di endpoint admin', async () => {
+    const warga = await wargaAuth()
 
-    // 1. Petugas melakukan sync observasi lapangan -> 200 OK
-    const syncRes = await app.request('/api/v1/observations/sync', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify({
-        items: [
-          {
-            clientId: '88888888-8888-4888-8888-888888888801',
-            category: 'sumur_bor',
-            severity: 'siaga',
-            title: 'Sumur Bor Dusun Tegalsari Debit Menurun',
-            notes: 'Perlu pengaturan jadwal pompa',
-            observedAt: '2026-10-20T12:00:00.000Z',
-            lng: 110.302,
-            lat: -7.227,
-          },
-        ],
-      }),
-    })
+    // 1. Warga mengirim laporan dari antrean offline -> 200, status terkirim
+    const syncRes = await syncReports(warga, [
+      reportItem({ clientId: '88888888-8888-4888-8888-888888888801', lng: 110.302, lat: -7.227 }),
+    ])
     expect(syncRes.status).toBe(200)
+    const synced = (await syncRes.json()) as { data: { syncedCount: number; items: { status: string }[] } }
+    expect(synced.data.syncedCount).toBe(1)
+    expect(synced.data.items[0].status).toBe('terkirim')
 
-    // 2. Petugas mencoba mengakses endpoint khusus Admin (/api/v1/imports/presign) -> 403 FORBIDDEN
-    const forbiddenRes = await app.request('/api/v1/imports/presign', {
+    // 2. Warga mencoba endpoint khusus admin -> 403
+    const forbiddenRes = await app.request('/api/v1/layers/import-geojson', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${accessToken}`,
-      },
+      headers: { 'Content-Type': 'application/json', ...warga },
       body: JSON.stringify({
-        layerName: 'Irigasi',
-        layerSlug: 'irigasi-kemitir',
-        fileType: 'shapefile_zip',
-        fileSizeBytes: 2048,
+        slug: 'irigasi-kemitir',
+        name: 'Irigasi',
+        geojson: { type: 'FeatureCollection', features: [] },
       }),
     })
     expect(forbiddenRes.status).toBe(403)
+    const queueRes = await app.request('/api/v1/reports/queue', { headers: warga })
+    expect(queueRes.status).toBe(403)
 
-    // 3. Cek endpoint publik /api/v1/summaries/drought dan /api/v1/observations
+    // 3. Ringkasan & daftar publik hanya menghitung laporan terverifikasi (3 dari seed)
     const summaryRes = await app.request('/api/v1/summaries/drought')
     expect(summaryRes.status).toBe(200)
-    const summaryBody = (await summaryRes.json()) as {
-      data: { totalObservations: number; bySeverity: { siaga: number } }
-    }
-    expect(summaryBody.data.totalObservations).toBe(5)
-    expect(summaryBody.data.bySeverity.siaga).toBe(2)
+    const summaryBody = (await summaryRes.json()) as { data: { totalReports: number } }
+    expect(summaryBody.data.totalReports).toBe(3)
 
-    const obsListRes = await app.request(
-      '/api/v1/observations?limit=2&bbox=110.28,-7.24,110.32,-7.20'
-    )
-    expect(obsListRes.status).toBe(200)
-    const obsListBody = (await obsListRes.json()) as {
+    const listRes = await app.request('/api/v1/reports?limit=2&bbox=110.28,-7.24,110.32,-7.20')
+    expect(listRes.status).toBe(200)
+    const listBody = (await listRes.json()) as {
       data: { items: unknown[] }
       meta: { limit: number; nextCursor: string }
     }
-    expect(obsListBody.data.items.length).toBe(2)
-    expect(obsListBody.meta.nextCursor).not.toBeNull()
+    expect(listBody.data.items.length).toBe(2)
+    expect(listBody.meta.nextCursor).not.toBeNull()
   })
 
   test('GET /api/v1/openapi.json dan GET /api/v1/docs menyajikan dokumentasi OpenAPI 3.1.0 dalam O(1)', async () => {
@@ -299,8 +286,10 @@ describe('Chapter 5 — Spatial Routes, ETag 304 Not Modified, RBAC, & Offline S
     expect(spec.openapi).toBe('3.1.0')
     expect(spec.paths['/api/v1/auth/login']).toBeDefined()
     expect(spec.paths['/api/v1/tiles/{layerSlug}/{z}/{x}/{y}.mvt']).toBeDefined()
-    expect(spec.paths['/api/v1/observations/sync']).toBeDefined()
-    expect(spec.paths['/api/v1/imports/presign']).toBeDefined()
+    expect(spec.paths['/api/v1/reports/sync']).toBeDefined()
+    expect(spec.paths['/api/v1/auth/google']).toBeDefined()
+    expect(spec.paths['/api/v1/layers/import-geojson']).toBeDefined()
+    expect(spec.paths['/api/v1/imports/presign']).toBeUndefined()
 
     const docsRes = await app.request('/api/v1/docs')
     expect(docsRes.status).toBe(200)

@@ -1,0 +1,3 @@
+[test]
+# Menyiapkan database tes PostgreSQL + PostGIS (TEST_DATABASE_URL) sebelum seluruh tes jalan
+preload = ["./tests/setup.ts"]

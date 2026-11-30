@@ -1,11 +1,6 @@
 FROM oven/bun:1-debian AS base
 WORKDIR /app
 
-# Install GDAL CLI tools (ogr2ogr, gdal_translate) for the async import worker
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends gdal-bin ca-certificates \
-  && rm -rf /var/lib/apt/lists/*
-
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile --production
 

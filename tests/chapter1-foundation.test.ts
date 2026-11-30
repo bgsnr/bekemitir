@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { Hono } from 'hono'
-import { parseConfig } from '../src/config'
-import { BoundedLruCache } from '../src/lib/lru-cache'
+import { parseConfig } from '../src/config/env'
+import { BoundedLruCache } from '../src/utils/lruCache'
 import {
   generateRefreshTokenPair,
   hashPassword,
@@ -9,15 +9,15 @@ import {
   signAccessToken,
   verifyAccessToken,
   verifyPasswordTimingSafe,
-} from '../src/lib/crypto'
-import { fail, ok } from '../src/lib/response'
+} from '../src/utils/crypto'
+import { fail, ok } from '../src/utils/response'
 
 describe('Chapter 1 — Config & O(1) CORS Set', () => {
   test('mengompilasi CORS_ORIGINS menjadi ReadonlySet<string> untuk lookup O(1) dan membuang wildcard', () => {
     const cfg = parseConfig({
       NODE_ENV: 'development',
       PORT: '3000',
-      DB_PROVIDER: 'sqlite',
+      DATABASE_URL: 'postgres://kemitir:secretpassword@localhost:5432/bekemitir',
       JWT_SECRET: 'a_very_secure_secret_with_at_least_32_characters',
       CORS_ORIGINS: ' https://web.kemitir.id , http://localhost:5173 , * ',
     })
@@ -25,15 +25,22 @@ describe('Chapter 1 — Config & O(1) CORS Set', () => {
     expect(cfg.corsOriginsSet.has('https://web.kemitir.id')).toBe(true)
     expect(cfg.corsOriginsSet.has('http://localhost:5173')).toBe(true)
     expect(cfg.corsOriginsSet.has('*')).toBe(false)
-    expect(cfg.isR2Configured).toBe(false)
+    expect(cfg.isS3Configured).toBe(false)
   })
 
   test('menolak startup production jika memakai default JWT_SECRET', () => {
     expect(() =>
       parseConfig({
         NODE_ENV: 'production',
-        DB_PROVIDER: 'sqlite',
+        DATABASE_URL: 'postgres://kemitir:secretpassword@localhost:5432/bekemitir',
       })
+    ).toThrow('JWT_SECRET')
+  })
+
+  test('menolak startup tanpa DATABASE_URL PostgreSQL yang valid', () => {
+    expect(() => parseConfig({ NODE_ENV: 'development' })).toThrow()
+    expect(() =>
+      parseConfig({ NODE_ENV: 'development', DATABASE_URL: 'mysql://localhost:3306/bekemitir' })
     ).toThrow()
   })
 })
@@ -111,7 +118,7 @@ describe('Chapter 1 — WebCrypto JWT Singleton & Argon2id Security', () => {
   test('menolak token yang dimodifikasi payload-nya, alg:none, atau sudah kedaluwarsa', async () => {
     const validToken = await signAccessToken({
       userId: 'user-1',
-      role: 'petugas',
+      role: 'warga',
       client: 'mobile',
     })
 
@@ -131,7 +138,7 @@ describe('Chapter 1 — WebCrypto JWT Singleton & Argon2id Security', () => {
     // Token kedaluwarsa
     const expiredToken = await signAccessToken({
       userId: 'user-1',
-      role: 'petugas',
+      role: 'warga',
       client: 'mobile',
       ttlSeconds: -10,
     })
