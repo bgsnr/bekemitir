@@ -78,7 +78,7 @@ map.on('style.load', () => {
 8. Prioritas Penanganan
 9. Laporan Masyarakat
 10. Edukasi / Informasi
-11. Admin *(validasi masyarakat, upload `.zip` shapefile, kelola layer & `PATCH /api/v1/map-config`)*
+11. Admin *(validasi masyarakat, upload GeoJSON via `POST /api/v1/layers/import-geojson`, kelola layer, dan skala ketinggian 3D via `PATCH /api/v1/map-config` — hanya `terrainExaggeration`; konfigurasi raster/`.pmtiles` khusus developer lewat Postman)*
 
 Halaman peta tematik (menu 2–8) wajib memakai **1 komponen peta multi-layer yang sama** dengan preset layer awal berbeda (bukan membuat 7 instance peta terpisah).
 

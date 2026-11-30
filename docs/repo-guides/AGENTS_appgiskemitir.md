@@ -27,9 +27,9 @@ Repo ini adalah klien mobile dari backend [`bekemitir`](https://github.com/bgsnr
 ## Offline-First & Upload Foto
 
 - Laporan kondisi dan pemetaan partisipatif **wajib bisa dibuat tanpa sinyal internet**.
-- Buat `clientId` bertipe **UUID v4** di perangkat Android sebelum disimpan ke antrean lokal (Room/SQLite).
+- Buat `clientId` bertipe **UUID v4** di perangkat Android sebelum disimpan ke antrean lokal persisten di perangkat (bertahan saat aplikasi ditutup).
 - Kirim batch secara idempoten ke endpoint sync (`POST /api/v1/observations/sync`, dst.) begitu sinyal tersedia — duplikasi dicegah otomatis oleh `clientId`.
-- Sebelum upload foto via presigned URL (`POST /api/v1/observations/photo-presign`), kompres gambar (sisi terpanjang ≤ 1600 px, JPEG ~80%) dan hapus EXIF sensitif.
+- Sebelum upload foto (`POST /api/v1/observations/photo-presign` lalu `PUT` ke `uploadUrl` dengan Bearer), kompres gambar (sisi terpanjang ≤ 1600 px, JPEG ~80%) dan hapus EXIF sensitif.
 - Ambil koordinat GPS otomatis; tampilkan indikator akurasi (meter) dan izinkan koreksi pin manual jika akurasi > 20 m.
 
 ## 7 Menu Utama & 9 Fitur Inti Android
