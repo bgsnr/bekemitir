@@ -15,16 +15,39 @@ services:
       - "shared_buffers=256MB"
     ports:
       - "5432:5432"
+    # Skema dibuat oleh service `migrate` (atau `bun run migrate`), bukan docker-entrypoint-initdb.d,
+    # supaya setiap file tercatat di schema_migrations dan hanya dijalankan sekali.
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./migrations/0001_init.sql:/docker-entrypoint-initdb.d/0001_init.sql:ro
-      - ./migrations/0002_map_config_and_presets.sql:/docker-entrypoint-initdb.d/0002_map_config_and_presets.sql:ro
-      - ./migrations/0003_mapbox_default_config.sql:/docker-entrypoint-initdb.d/0003_mapbox_default_config.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kemitir} -d ${POSTGRES_DB:-bekemitir}"]
       interval: 5s
       timeout: 5s
       retries: 10
+
+  # Object storage S3-compatible (foto laporan & arsip .pmtiles). Hanya diakses backend lewat
+  # jaringan Docker; port dibuka ke 127.0.0.1 saja (untuk `bun run dev` di host & console admin).
+  # Kredensial = S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY di .env (wajib diganti di server).
+  rustfs:
+    image: rustfs/rustfs:1.0.5
+    container_name: bekemitir-rustfs
+    restart: unless-stopped
+    command: ["/data"]
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY_ID:-rustfsadmin}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_ACCESS_KEY:-rustfsadmin}
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports:
+      - "127.0.0.1:9000:9000" # S3 API
+      - "127.0.0.1:9001:9001" # Console web (http://localhost:9001)
+    volumes:
+      - rustfsdata:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
 
   migrate:
     build:
@@ -35,13 +58,24 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      rustfs:
+        condition: service_healthy
     env_file:
       - .env
     environment:
       NODE_ENV: production
-      DB_PROVIDER: postgres
-      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgres://kemitir:secretpassword@db:5432/bekemitir}
-    command: ["bun", "run", "src/db/migrate.ts"]
+      # Akun pemilik (kunci master) untuk menjalankan migrasi
+      MIGRATION_DATABASE_URL: ${DOCKER_MIGRATION_DATABASE_URL:-postgres://kemitir:secretpassword@db:5432/bekemitir}
+      # Akun API: dibuat/diperbarui otomatis oleh migrate dari URL ini (anggota kemitir_rw)
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgres://kemitir_app:kemitir_app_dev@db:5432/bekemitir}
+      S3_ENDPOINT: http://rustfs:9000
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-rustfsadmin}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-rustfsadmin}
+    # Migrasi database lalu pastikan bucket storage ada
+    command:
+      - "sh"
+      - "-c"
+      - "bun run src/infrastructure/database/migrate.ts && bun run src/infrastructure/storage/storageCli.ts init"
 
   api:
     build:
@@ -52,27 +86,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
-    env_file:
-      - .env
-    environment:
-      NODE_ENV: production
-      DB_PROVIDER: postgres
-      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgres://kemitir:secretpassword@db:5432/bekemitir}
-      PORT: 3000
-    ports:
-      - "3000:3000"
-    command: ["bun", "run", "src/index.ts"]
-
-  worker:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: bekemitir-worker
-    restart: unless-stopped
-    depends_on:
-      db:
+      rustfs:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
@@ -80,9 +94,33 @@ services:
       - .env
     environment:
       NODE_ENV: production
-      DB_PROVIDER: postgres
-      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgres://kemitir:secretpassword@db:5432/bekemitir}
-    command: ["bun", "run", "src/worker.ts"]
+      # API hanya memegang akun terbatas (tunduk RLS); akun pemilik sengaja dikosongkan
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgres://kemitir_app:kemitir_app_dev@db:5432/bekemitir}
+      MIGRATION_DATABASE_URL: ""
+      S3_ENDPOINT: http://rustfs:9000
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-rustfsadmin}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-rustfsadmin}
+      PORT: 3000
+    ports:
+      - "3000:3000"
+    command: ["bun", "run", "src/index.ts"]
+
+  # Alat konversi offline GeoTIFF (.tif) Tim Geodesi -> 1 file .pmtiles (on-demand, tidak ikut menyala saat up -d db)
+  # Taruh file .tif di ./data/raw/ lalu jalankan:
+  #   docker compose --profile tools run --rm raster-tools rgb "/work/raw/Orthomosaik final rgb 1.tif" --slug orthofoto-rgb-kemitir
+  # Hasil ada di ./uploads/pmtiles/; unggah ke RustFS dengan:
+  #   bun run storage:put uploads/pmtiles/orthofoto-rgb-kemitir.pmtiles
+  raster-tools:
+    build:
+      context: .
+      dockerfile: Dockerfile.raster-tools
+    container_name: bekemitir-raster-tools
+    profiles: ["tools"]
+    volumes:
+      - ./data/raw:/work/raw:ro
+      - ./uploads/pmtiles:/work/pmtiles
+      - ./scripts:/app/scripts:ro
 
 volumes:
   pgdata:
+  rustfsdata:
