@@ -99,6 +99,8 @@ bun run migrate
 
 # Seed (jika tersedia)
 bun run seed
+# Artikel contoh + foto sampul (seed-assets/articles/ → RustFS photos/articles/), setelah seed
+bun run seed:articles
 
 # Typecheck
 bun run typecheck

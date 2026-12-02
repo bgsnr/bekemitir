@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { adminUnitRoutes } from './adminUnit.routes'
+import { articleRoutes } from './article.routes'
 import { authRoutes } from './auth.routes'
 import { layerRoutes } from './layer.routes'
 import { mapConfigRoutes } from './mapConfig.routes'
@@ -26,3 +27,4 @@ apiRoutes.route('/raster-tiles', rasterTileRoutes)
 apiRoutes.route('/reports', reportRoutes)
 apiRoutes.route('/summaries', summaryRoutes)
 apiRoutes.route('/admin-units', adminUnitRoutes)
+apiRoutes.route('/articles', articleRoutes)

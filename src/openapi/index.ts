@@ -13,6 +13,7 @@ import { mapConfigPaths } from './paths/mapConfig.paths'
 import { rasterTilePaths } from './paths/rasterTile.paths'
 import { reportPaths } from './paths/report.paths'
 import { summaryPaths } from './paths/summary.paths'
+import { articlePaths } from './paths/article.paths'
 
 export const openApiSpec = Object.freeze({
   ...specInfo,
@@ -26,6 +27,7 @@ export const openApiSpec = Object.freeze({
     ...mapConfigPaths,
     ...rasterTilePaths,
     ...summaryPaths,
+    ...articlePaths,
   },
 })
 

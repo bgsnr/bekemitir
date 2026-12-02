@@ -5,6 +5,7 @@
     "start": "bun run src/index.ts",
     "migrate": "bun run src/infrastructure/database/migrate.ts",
     "seed": "bun run src/infrastructure/database/seed.ts",
+    "seed:articles": "bun run src/infrastructure/database/seedArticles.ts",
     "storage:init": "bun run src/infrastructure/storage/storageCli.ts init",
     "storage:put": "bun run src/infrastructure/storage/storageCli.ts put",
     "openapi": "bun run src/openapi/generate.ts",
