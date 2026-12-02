@@ -6,7 +6,7 @@ import { app } from '../src/index'
 import { hashTokenSha256 } from '../src/utils/crypto'
 import { lngLatToTileXY } from '../src/utils/tileMath'
 import { clearRateLimitBucketsForTests } from '../src/middlewares/rateLimit'
-import { reportItem, syncReports, wargaAuth } from './helpers/auth'
+import { reportItem, syncReports, wargaAuth, wargaPasswordLogin } from './helpers/auth'
 
 describe('Chapter 5 — Security Headers, O(1) CORS Allowlist & Rate Limiter', () => {
   beforeEach(async () => {
@@ -72,7 +72,7 @@ describe('Chapter 5 — Security Headers, O(1) CORS Allowlist & Rate Limiter', (
           'Content-Type': 'application/json',
           'X-Forwarded-For': '203.0.113.77',
         },
-        body: JSON.stringify({ email: 'admin@kemitir.id', password: 'WrongPassword123!' }),
+        body: JSON.stringify({ username: 'admin', password: 'WrongPassword123!' }),
       })
       expect(r.status).toBe(401)
     }
@@ -84,7 +84,7 @@ describe('Chapter 5 — Security Headers, O(1) CORS Allowlist & Rate Limiter', (
         'Content-Type': 'application/json',
         'X-Forwarded-For': '203.0.113.77',
       },
-      body: JSON.stringify({ email: 'admin@kemitir.id', password: 'WrongPassword123!' }),
+      body: JSON.stringify({ username: 'admin', password: 'WrongPassword123!' }),
     })
     expect(blocked.status).toBe(429)
     expect(blocked.headers.get('Retry-After')).not.toBeNull()
@@ -99,61 +99,54 @@ describe('Chapter 5 — Dual-Client Auth (Web Cookie vs Mobile Token) & Token Re
     await seedDatabase()
   })
 
-  test('Web login menyetel httpOnly Cookie, sedangkan Mobile login mengembalikan pasangan token di JSON', async () => {
-    // 1. Login Web
-    const webRes = await app.request('/api/v1/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'admin@kemitir.id',
-        password: 'AdminKemitir2026!',
-        clientType: 'web',
-      }),
+  test('Admin login web (username) hanya mendapat httpOnly Cookie; warga login app mendapat token di JSON', async () => {
+    const post = (path: string, body: unknown) =>
+      app.request(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+
+    // 1. Admin di web: cookie httpOnly, tanpa token di body (meskipun klien minta "mobile")
+    const webRes = await post('/api/v1/auth/login', {
+      username: 'ADMIN',
+      password: 'AdminKemitir2026!',
+      clientType: 'mobile',
     })
     expect(webRes.status).toBe(200)
     const setCookieHeader = webRes.headers.get('set-cookie') ?? ''
     expect(setCookieHeader).toContain('kemitir_at=')
     expect(setCookieHeader).toContain('kemitir_rt=')
     expect(setCookieHeader).toContain('HttpOnly')
+    const webBody = (await webRes.json()) as { data: Record<string, unknown> }
+    expect(webBody.data.accessToken).toBeUndefined()
+    expect(webBody.data.refreshToken).toBeUndefined()
 
-    // 2. Login Mobile
-    const mobileRes = await app.request('/api/v1/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'admin@kemitir.id',
-        password: 'AdminKemitir2026!',
-        clientType: 'mobile',
-      }),
+    // 2. Warga di app: email Google + kata sandi → pasangan token di JSON
+    const mobileRes = await post('/api/v1/auth/warga/login', {
+      email: 'Warga@Kemitir.id',
+      password: 'WargaKemitir2026!',
     })
     expect(mobileRes.status).toBe(200)
+    expect(mobileRes.headers.get('set-cookie')).toBeNull()
     const mobileBody = (await mobileRes.json()) as {
-      success: boolean
-      data: { accessToken: string; refreshToken: string; user: { role: string } }
+      data: { accessToken: string; refreshToken: string; user: { role: string; phone: string } }
     }
-    expect(mobileBody.success).toBe(true)
-    expect(mobileBody.data.accessToken).toBeDefined()
     expect(mobileBody.data.refreshToken).toBeDefined()
-    expect(mobileBody.data.user.role).toBe('admin')
+    expect(mobileBody.data.user).toMatchObject({ role: 'warga', phone: '+6281200000001' })
 
-    // Akses /api/v1/auth/me dengan Bearer token mobile
     const meRes = await app.request('/api/v1/auth/me', {
       headers: { Authorization: `Bearer ${mobileBody.data.accessToken}` },
     })
     expect(meRes.status).toBe(200)
+
+    // 3. Peran dikunci per jalur: admin tidak bisa masuk lewat app, warga tidak bisa lewat web
+    expect((await post('/api/v1/auth/warga/login', { email: 'admin@kemitir.id', password: 'AdminKemitir2026!' })).status).toBe(401)
+    expect((await post('/api/v1/auth/login', { username: 'warga@kemitir.id', password: 'WargaKemitir2026!' })).status).toBe(401)
   })
 
   test('Refresh Token mendukung Grace Window (< 15s) untuk sinyal lemah dan mencabut seluruh keluarga sesi jika dipakai ulang di luar Grace Window', async () => {
-    const loginRes = await app.request('/api/v1/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'admin@kemitir.id',
-        password: 'AdminKemitir2026!',
-        clientType: 'mobile',
-      }),
-    })
-    const { refreshToken: rt1 } = ((await loginRes.json()) as { data: { refreshToken: string } }).data
+    const { refreshToken: rt1 } = await wargaPasswordLogin()
 
     // Rotasi pertama (valid) -> menghasilkan rt2
     const rot1Res = await app.request('/api/v1/auth/refresh', {

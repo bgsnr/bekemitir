@@ -1,17 +1,37 @@
 import { execTestSql } from './db'
-import { SEED_IDS } from '../../src/infrastructure/database/seed'
+import { SEED_ADMIN, SEED_IDS, SEED_WARGA } from '../../src/infrastructure/database/seed'
 import { app } from '../../src/index'
+import { COOKIE_NAMES } from '../../src/utils/authCookies'
 import { signAccessToken } from '../../src/utils/crypto'
 
-/** Header Bearer admin lewat login kata sandi sungguhan (akun seed). */
-export async function adminAuth(): Promise<Record<string, string>> {
+/**
+ * Access token admin lewat login web sungguhan (username + kata sandi, akun seed). Admin hanya
+ * menerima cookie; tes memakai nilai cookie itu sebagai Bearer agar header mudah disusun.
+ */
+export async function adminAccessToken(): Promise<string> {
   const res = await app.request('/api/v1/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: 'admin@kemitir.id', password: 'AdminKemitir2026!', clientType: 'mobile' }),
+    body: JSON.stringify({ username: SEED_ADMIN.username, password: SEED_ADMIN.password }),
   })
-  const token = ((await res.json()) as { data: { accessToken: string } }).data.accessToken
-  return { Authorization: `Bearer ${token}` }
+  const token = new RegExp(`${COOKIE_NAMES.accessToken}=([^;]+)`).exec(res.headers.get('set-cookie') ?? '')?.[1]
+  if (!token) throw new Error(`Login admin seed gagal (HTTP ${res.status})`)
+  return token
+}
+
+export async function adminAuth(): Promise<Record<string, string>> {
+  return { Authorization: `Bearer ${await adminAccessToken()}` }
+}
+
+/** Login warga seed lewat email + kata sandi (token mobile sungguhan, termasuk refresh token). */
+export async function wargaPasswordLogin(): Promise<{ accessToken: string; refreshToken: string }> {
+  const res = await app.request('/api/v1/auth/warga/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: SEED_WARGA.email, password: SEED_WARGA.password }),
+  })
+  if (res.status !== 200) throw new Error(`Login warga seed gagal (HTTP ${res.status})`)
+  return ((await res.json()) as { data: { accessToken: string; refreshToken: string } }).data
 }
 
 /**

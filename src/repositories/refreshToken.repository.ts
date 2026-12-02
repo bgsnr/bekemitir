@@ -77,3 +77,11 @@ export async function revokeFamilyByTokenHash(db: SQL, tokenHash: string): Promi
     [tokenHash]
   )
 }
+
+/** Mencabut semua sesi milik user (ganti kata sandi, dinonaktifkan, atau perannya diubah admin). */
+export async function revokeAllUserTokens(db: SQL, userId: string): Promise<void> {
+  await db.unsafe(
+    `UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1::uuid AND revoked_at IS NULL`,
+    [userId]
+  )
+}

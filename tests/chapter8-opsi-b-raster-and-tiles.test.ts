@@ -12,7 +12,7 @@ import { lngLatToTileXY } from '../src/utils/tileMath'
 import { clearAllPmTilesCache } from '../src/infrastructure/pmtiles/pmtilesReader'
 import { getLocalStoragePath } from '../src/infrastructure/storage/objectStorage'
 import { clearRateLimitBucketsForTests } from '../src/middlewares/rateLimit'
-import { wargaAuth } from './helpers/auth'
+import { adminAccessToken, wargaAuth } from './helpers/auth'
 
 function writeVarint(value: number, out: number[]): void {
   let v = value >>> 0
@@ -97,20 +97,6 @@ function buildSyntheticSingleTilePmTiles(z: number, x: number, y: number): Uint8
   return buf
 }
 
-async function loginAdmin(): Promise<string> {
-  const res = await app.request('/api/v1/auth/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      email: 'admin@kemitir.id',
-      password: 'AdminKemitir2026!',
-      clientType: 'mobile',
-    }),
-  })
-  expect(res.status).toBe(200)
-  const json = (await res.json()) as { data: { accessToken: string } }
-  return json.data.accessToken
-}
 
 describe('Chapter 8 — Tiered Tile Rate Limiting, Empty Tile 204, & Opsi B Raster PMTiles', () => {
   const testKey = 'pmtiles/test-orthofoto-kemitir.pmtiles'
@@ -174,7 +160,7 @@ describe('Chapter 8 — Tiered Tile Rate Limiting, Empty Tile 204, & Opsi B Rast
     mkdirSync(dirname(testFilePath), { recursive: true })
     await Bun.write(testFilePath, buildSyntheticSingleTilePmTiles(z, x, y))
 
-    const adminToken = await loginAdmin()
+    const adminToken = await adminAccessToken()
 
     const regRes = await app.request('/api/v1/layers/register-pmtiles', {
       method: 'POST',

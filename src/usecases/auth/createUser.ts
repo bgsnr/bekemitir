@@ -1,33 +1,34 @@
 import { toPublicUser, type PublicUserProfile } from '../../entities/user'
 import { getPgPool } from '../../infrastructure/database/client'
-import { findUserByEmail, insertAdminUser } from '../../repositories/user.repository'
+import { findUserByUsername, insertAdminUser, isUniqueViolation } from '../../repositories/user.repository'
 import { hashPassword } from '../../utils/crypto'
 
 export type CreateUserResult =
-  | { status: 'email_exists' }
+  | { status: 'username_exists' }
   | { status: 'ok'; user: PublicUserProfile }
 
 /**
- * Membuat akun admin baru (oleh admin). Akun warga tidak dibuat di sini — warga mendaftar
- * otomatis saat pertama kali login Google di app.
+ * Membuat akun admin baru (oleh admin), login web dengan username + kata sandi. Akun warga tidak
+ * dibuat di sini — warga mendaftar sendiri lewat POST /auth/register di app.
  */
 export async function createAdminAccount(params: {
-  email: string
+  username: string
   password: string
   name: string
 }): Promise<CreateUserResult> {
   const pool = getPgPool()
-  const normalizedEmail = params.email.trim().toLowerCase()
+  if (await findUserByUsername(pool, params.username)) return { status: 'username_exists' }
 
-  if (await findUserByEmail(pool, normalizedEmail)) {
-    return { status: 'email_exists' }
+  try {
+    const created = await insertAdminUser(pool, {
+      id: crypto.randomUUID(),
+      username: params.username,
+      passwordHash: await hashPassword(params.password),
+      name: params.name,
+    })
+    return { status: 'ok', user: toPublicUser(created) }
+  } catch (err) {
+    if (isUniqueViolation(err)) return { status: 'username_exists' }
+    throw err
   }
-
-  const created = await insertAdminUser(pool, {
-    id: crypto.randomUUID(),
-    email: normalizedEmail,
-    passwordHash: await hashPassword(params.password),
-    name: params.name.trim(),
-  })
-  return { status: 'ok', user: toPublicUser(created) }
 }

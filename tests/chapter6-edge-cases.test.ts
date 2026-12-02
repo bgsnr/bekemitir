@@ -5,7 +5,7 @@ import { seedDatabase } from '../src/infrastructure/database/seed'
 import { app } from '../src/index'
 import { clearRateLimitBucketsForTests } from '../src/middlewares/rateLimit'
 import { SEED_IDS } from '../src/infrastructure/database/seed'
-import { reportItem, syncReports, wargaAuth } from './helpers/auth'
+import { adminAccessToken, reportItem, syncReports, wargaAuth } from './helpers/auth'
 
 describe('Chapter 6 — Edge-Case Hardening & Resilience Verification', () => {
   beforeEach(async () => {
@@ -106,16 +106,7 @@ describe('Chapter 6 — Edge-Case Hardening & Resilience Verification', () => {
   })
 
   test('3. Reserved layerSlug ("laporan") ditolak 400 & validasi UUID pada PATCH/DELETE /api/v1/layers/:id', async () => {
-    const loginRes = await app.request('/api/v1/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'admin@kemitir.id',
-        password: 'AdminKemitir2026!',
-        clientType: 'mobile',
-      }),
-    })
-    const { accessToken } = ((await loginRes.json()) as { data: { accessToken: string } }).data
+    const accessToken = await adminAccessToken()
 
     // Coba import GeoJSON dengan slug tercadang "laporan" -> harus ditolak 400!
     const reservedRes = await app.request('/api/v1/layers/import-geojson', {
@@ -149,7 +140,7 @@ describe('Chapter 6 — Edge-Case Hardening & Resilience Verification', () => {
     expect(badUuidRes.status).toBe(400)
   })
 
-  test('4. Per-Email Brute Force Protection (lintas IP berbeda) & X-Forwarded-For Spoofing Resistance', async () => {
+  test('4. Per-Akun Brute Force Protection (lintas IP berbeda) & X-Forwarded-For Spoofing Resistance', async () => {
     // Kirim 10 percobaan login gagal ke akun yang sama dengan X-Forwarded-For palsu yang selalu berganti
     for (let i = 0; i < 10; i++) {
       const res = await app.request('/api/v1/auth/login', {
@@ -159,14 +150,14 @@ describe('Chapter 6 — Edge-Case Hardening & Resilience Verification', () => {
           'X-Forwarded-For': `198.51.100.${i + 1}`,
         },
         body: JSON.stringify({
-          email: 'admin@kemitir.id',
+          username: 'admin',
           password: 'salah', // Password pendek (< 8 karakter) tetap harus mendapat 401, bukan 400!
         }),
       })
       expect(res.status).toBe(401)
     }
 
-    // Percobaan ke-11 pada akun email tersebut harus ditolak 429 meskipun memakai IP baru
+    // Percobaan ke-11 pada akun tersebut harus ditolak 429 meskipun memakai IP baru
     const lockedRes = await app.request('/api/v1/auth/login', {
       method: 'POST',
       headers: {
@@ -174,7 +165,7 @@ describe('Chapter 6 — Edge-Case Hardening & Resilience Verification', () => {
         'X-Forwarded-For': '203.0.113.250',
       },
       body: JSON.stringify({
-        email: 'admin@kemitir.id',
+        username: 'admin',
         password: 'AdminKemitir2026!',
       }),
     })

@@ -8,17 +8,8 @@ import { getLayerBySlug } from '../src/usecases/layer/getLayer'
 import { getVectorTile } from '../src/usecases/tile/getVectorTile'
 import { findGeometryProblem } from '../src/utils/geojson'
 import { lngLatToTileXY } from '../src/utils/tileMath'
-import { wargaAuth } from './helpers/auth'
+import { adminAccessToken, wargaAuth } from './helpers/auth'
 
-async function loginToken(email: string, password: string): Promise<string> {
-  const res = await app.request('/api/v1/auth/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password, clientType: 'mobile' }),
-  })
-  const json = (await res.json()) as { data: { accessToken: string } }
-  return json.data.accessToken
-}
 
 function importGeoJson(token: string, body: unknown) {
   return app.request('/api/v1/layers/import-geojson', {
@@ -78,7 +69,7 @@ describe('Chapter 4 — POST /layers/import-geojson', () => {
   })
 
   test('admin mengimpor GeoJSON titik → layer vektor tersimpan dan langsung tersaji sebagai MVT', async () => {
-    const adminToken = await loginToken('admin@kemitir.id', 'AdminKemitir2026!')
+    const adminToken = await adminAccessToken()
     const res = await importGeoJson(adminToken, {
       slug: 'mata-air-kemitir',
       name: 'Titik Mata Air Desa Kemitir',
@@ -99,7 +90,7 @@ describe('Chapter 4 — POST /layers/import-geojson', () => {
   })
 
   test('impor ulang slug yang sama mengganti seluruh fitur lama', async () => {
-    const adminToken = await loginToken('admin@kemitir.id', 'AdminKemitir2026!')
+    const adminToken = await adminAccessToken()
     await importGeoJson(adminToken, { slug: 'mata-air-kemitir', name: 'Mata Air', geojson: MATA_AIR })
 
     const res = await importGeoJson(adminToken, {
@@ -115,7 +106,7 @@ describe('Chapter 4 — POST /layers/import-geojson', () => {
   })
 
   test('file berkoordinat UTM ditolak 400 INVALID_GEOMETRY dengan petunjuk EPSG:4326', async () => {
-    const adminToken = await loginToken('admin@kemitir.id', 'AdminKemitir2026!')
+    const adminToken = await adminAccessToken()
     const res = await importGeoJson(adminToken, {
       slug: 'sumur-utm',
       name: 'Sumur (UTM)',
@@ -137,7 +128,7 @@ describe('Chapter 4 — POST /layers/import-geojson', () => {
     })
     expect(forbidden.status).toBe(403)
 
-    const adminToken = await loginToken('admin@kemitir.id', 'AdminKemitir2026!')
+    const adminToken = await adminAccessToken()
     const reserved = await importGeoJson(adminToken, {
       slug: 'laporan',
       name: 'Bentrok',

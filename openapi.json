@@ -116,19 +116,43 @@
         "type": "object",
         "required": [
           "id",
+          "username",
           "email",
+          "phone",
           "name",
-          "role"
+          "role",
+          "isActive",
+          "adminUnitId"
         ],
         "properties": {
           "id": {
             "type": "string",
             "format": "uuid"
           },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Login admin di web; null untuk warga",
+            "example": "admin"
+          },
           "email": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "email",
+            "description": "Email Google warga; boleh null untuk admin",
             "example": "warga@kemitir.id"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Wajib untuk warga, format +628…",
+            "example": "+6281200000001"
           },
           "name": {
             "type": "string",
@@ -137,10 +161,20 @@
           "role": {
             "type": "string",
             "enum": [
-              "anon",
               "warga",
               "admin"
             ]
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "adminUnitId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Dusun domisili dari GET /admin-units?level=dusun (wajib untuk warga)"
           }
         }
       },
@@ -502,8 +536,87 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Login pengguna (Cookie httpOnly untuk Web, Token Pair untuk Mobile)",
-        "description": "Dilindungi oleh Rate Limiter (maks 10 req/menit per IP) dan verifikasi Argon2id constant-time.",
+        "summary": "Login admin (khusus web): username + kata sandi → cookie httpOnly",
+        "description": "Hanya akun admin. Token tidak pernah dikirim di body (cookie `kemitir_at` & `kemitir_rt`). Rate limit 10 req/menit per IP + penguncian per akun; verifikasi Argon2id constant-time.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "username",
+                  "password"
+                ],
+                "properties": {
+                  "username": {
+                    "type": "string",
+                    "maxLength": 32,
+                    "example": "admin"
+                  },
+                  "password": {
+                    "type": "string",
+                    "example": "AdminKemitir2026!"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Login berhasil; cookie sesi disetel (data juga memuat clientType \"web\" & expiresIn)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "user": {
+                          "$ref": "#/components/schemas/UserProfile"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Username/kata sandi salah, atau akun bukan admin / nonaktif",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Terlalu banyak percobaan login",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/warga/login": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Login warga di app: email Google + kata sandi → token mobile",
         "requestBody": {
           "required": true,
           "content": {
@@ -518,20 +631,11 @@
                   "email": {
                     "type": "string",
                     "format": "email",
-                    "example": "admin@kemitir.id"
+                    "example": "warga@kemitir.id"
                   },
                   "password": {
                     "type": "string",
-                    "minLength": 8,
-                    "example": "AdminKemitir2026!"
-                  },
-                  "clientType": {
-                    "type": "string",
-                    "enum": [
-                      "web",
-                      "mobile"
-                    ],
-                    "default": "web"
+                    "example": "WargaKemitir2026!"
                   }
                 }
               }
@@ -555,18 +659,13 @@
                       "properties": {
                         "clientType": {
                           "type": "string",
-                          "enum": [
-                            "web",
-                            "mobile"
-                          ]
+                          "const": "mobile"
                         },
                         "accessToken": {
-                          "type": "string",
-                          "description": "Hanya dikembalikan di body jika clientType === \"mobile\""
+                          "type": "string"
                         },
                         "refreshToken": {
-                          "type": "string",
-                          "description": "Hanya dikembalikan di body jika clientType === \"mobile\""
+                          "type": "string"
                         },
                         "expiresIn": {
                           "type": "integer",
@@ -583,7 +682,7 @@
             }
           },
           "401": {
-            "description": "Email atau password salah",
+            "description": "Email/kata sandi salah, atau akun bukan warga / nonaktif",
             "content": {
               "application/json": {
                 "schema": {
@@ -594,6 +693,240 @@
           },
           "429": {
             "description": "Terlalu banyak percobaan login",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/google": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Login warga terdaftar dengan ID token Google (Google Sign-In, webClientId)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "idToken"
+                ],
+                "properties": {
+                  "idToken": {
+                    "type": "string",
+                    "description": "ID token dari Google Sign-In"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Login berhasil",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "clientType": {
+                          "type": "string",
+                          "const": "mobile"
+                        },
+                        "accessToken": {
+                          "type": "string"
+                        },
+                        "refreshToken": {
+                          "type": "string"
+                        },
+                        "expiresIn": {
+                          "type": "integer",
+                          "example": 900
+                        },
+                        "user": {
+                          "$ref": "#/components/schemas/UserProfile"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token Google tidak valid / kedaluwarsa / bukan untuk aplikasi ini",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Akun dinonaktifkan admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_REGISTERED: akun Google belum terdaftar → arahkan ke form registrasi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "GOOGLE_CLIENT_IDS belum diisi di server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/register": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Registrasi warga: ID token Google + nama, nomor HP, kata sandi, dusun (semua wajib)",
+        "description": "Email & identitas diambil dari token Google (bukan dari body). Persetujuan kebijakan privasi (UU PDP) wajib. Akun dan sesi mobile dibuat sekaligus.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "idToken",
+                  "name",
+                  "phone",
+                  "password",
+                  "adminUnitId",
+                  "consent"
+                ],
+                "properties": {
+                  "idToken": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 120,
+                    "example": "Budi Santoso"
+                  },
+                  "phone": {
+                    "type": "string",
+                    "description": "Nomor HP Indonesia (08…, 628…, +628…); disimpan sebagai +628…",
+                    "example": "081234567890"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128
+                  },
+                  "adminUnitId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Dusun dari GET /admin-units?level=dusun"
+                  },
+                  "consent": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Akun dibuat & langsung masuk",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "clientType": {
+                          "type": "string",
+                          "const": "mobile"
+                        },
+                        "accessToken": {
+                          "type": "string"
+                        },
+                        "refreshToken": {
+                          "type": "string"
+                        },
+                        "expiresIn": {
+                          "type": "integer",
+                          "example": 900
+                        },
+                        "user": {
+                          "$ref": "#/components/schemas/UserProfile"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Data tidak lengkap/tidak valid, atau INVALID_DUSUN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token Google tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ALREADY_REGISTERED, EMAIL_ALREADY_REGISTERED, atau PHONE_ALREADY_REGISTERED",
             "content": {
               "application/json": {
                 "schema": {
@@ -731,7 +1064,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Profil pengguna aktif",
+            "description": "Profil pengguna aktif (data juga memuat clientType)",
             "content": {
               "application/json": {
                 "schema": {
@@ -746,13 +1079,6 @@
                       "properties": {
                         "user": {
                           "$ref": "#/components/schemas/UserProfile"
-                        },
-                        "clientType": {
-                          "type": "string",
-                          "enum": [
-                            "web",
-                            "mobile"
-                          ]
                         }
                       }
                     }
@@ -762,37 +1088,46 @@
             }
           },
           "401": {
-            "description": "Belum terautentikasi"
+            "description": "Belum terautentikasi, atau akun dihapus/dinonaktifkan (ACCOUNT_UNAVAILABLE)"
           }
         }
-      }
-    },
-    "/api/v1/auth/google": {
-      "post": {
+      },
+      "patch": {
         "tags": [
           "Auth"
         ],
-        "summary": "Login warga di app dengan Google (akun warga dibuat otomatis saat login pertama)",
-        "description": "App memakai Google Sign-In (webClientId = GOOGLE_CLIENT_IDS) lalu mengirim ID token ke sini. Selalu mengembalikan token pair mobile. Rate limit 10 req/menit per IP.",
+        "summary": "Ubah profil sendiri: nama, nomor HP, dusun domisili",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "idToken",
-                  "consent"
-                ],
+                "minProperties": 1,
                 "properties": {
-                  "idToken": {
+                  "name": {
                     "type": "string",
-                    "description": "ID token dari Google Sign-In"
+                    "minLength": 2,
+                    "maxLength": 120,
+                    "example": "Budi Santoso"
                   },
-                  "consent": {
-                    "type": "boolean",
-                    "const": true,
-                    "description": "Warga menyetujui kebijakan privasi (UU PDP)"
+                  "phone": {
+                    "type": "string",
+                    "description": "Nomor HP Indonesia (08…, 628…, +628…); disimpan sebagai +628…",
+                    "example": "081234567890"
+                  },
+                  "adminUnitId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Dusun dari GET /admin-units?level=dusun"
                   }
                 }
               }
@@ -801,22 +1136,165 @@
         },
         "responses": {
           "200": {
-            "description": "Login berhasil (akun sudah ada)"
+            "description": "Profil tersimpan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "user": {
+                          "$ref": "#/components/schemas/UserProfile"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
-          "201": {
-            "description": "Login pertama: akun warga baru dibuat"
+          "400": {
+            "description": "Validasi gagal atau INVALID_DUSUN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           },
           "401": {
-            "description": "INVALID_GOOGLE_TOKEN"
-          },
-          "403": {
-            "description": "ACCOUNT_DISABLED"
+            "description": "Belum terautentikasi"
           },
           "409": {
-            "description": "EMAIL_ALREADY_REGISTERED (email dipakai akun admin)"
+            "description": "PHONE_ALREADY_REGISTERED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/me/password": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Ganti kata sandi: dengan kata sandi lama, atau (lupa) verifikasi ulang akun Google",
+        "description": "Isi tepat satu dari `currentPassword` atau `googleIdToken` (ID token Google yang baru dipilih ulang; harus akun Google pemilik akun). Semua sesi lama dicabut (perangkat lain keluar); perangkat ini mendapat sesi baru (cookie untuk web, token di body untuk mobile).",
+        "security": [
+          {
+            "bearerAuth": []
           },
-          "503": {
-            "description": "GOOGLE_LOGIN_NOT_CONFIGURED (GOOGLE_CLIENT_IDS kosong)"
+          {
+            "cookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "newPassword"
+                ],
+                "properties": {
+                  "newPassword": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128
+                  },
+                  "currentPassword": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "googleIdToken": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Kata sandi diganti; sesi baru (web: hanya cookie, tanpa token di body)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "clientType": {
+                          "type": "string",
+                          "const": "mobile"
+                        },
+                        "accessToken": {
+                          "type": "string"
+                        },
+                        "refreshToken": {
+                          "type": "string"
+                        },
+                        "expiresIn": {
+                          "type": "integer",
+                          "example": 900
+                        },
+                        "user": {
+                          "$ref": "#/components/schemas/UserProfile"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validasi gagal / bukti identitas tidak tepat satu",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Kata sandi lama salah, GOOGLE_ACCOUNT_MISMATCH, atau akun nonaktif",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Terlalu banyak percobaan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           }
         }
       }
@@ -826,7 +1304,7 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Daftar akun pengguna (Khusus Admin)",
+        "summary": "Daftar akun pengguna, maks. 100 terbaru (Khusus Admin)",
         "security": [
           {
             "bearerAuth": []
@@ -835,9 +1313,21 @@
             "cookieAuth": []
           }
         ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Cari nama/email/username/nomor HP (tanpa beda huruf besar-kecil)",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Daftar akun pengguna"
+            "description": "data.items = UserProfile[]"
           },
           "403": {
             "description": "Bukan Admin"
@@ -848,7 +1338,7 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Buat akun admin baru (Khusus Admin). Warga mendaftar sendiri lewat /auth/google",
+        "summary": "Buat akun admin baru (Khusus Admin). Warga mendaftar sendiri lewat /auth/register",
         "security": [
           {
             "bearerAuth": []
@@ -864,21 +1354,21 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "email",
+                  "username",
                   "password",
                   "name"
                 ],
                 "properties": {
-                  "email": {
+                  "username": {
                     "type": "string",
-                    "format": "email",
-                    "example": "admin2@kemitir.id"
+                    "pattern": "^[a-z0-9._-]{3,32}$",
+                    "description": "Disimpan huruf kecil",
+                    "example": "admin.desa"
                   },
                   "password": {
                     "type": "string",
                     "minLength": 8,
-                    "maxLength": 128,
-                    "example": "AdminBaru2026!"
+                    "maxLength": 128
                   },
                   "name": {
                     "type": "string",
@@ -891,10 +1381,146 @@
         },
         "responses": {
           "201": {
-            "description": "Akun berhasil dibuat"
+            "description": "Akun admin dibuat",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "user": {
+                          "$ref": "#/components/schemas/UserProfile"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validasi gagal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           },
           "409": {
-            "description": "Email sudah terdaftar"
+            "description": "USERNAME_ALREADY_EXISTS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/users/{id}": {
+      "patch": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Aktifkan / nonaktifkan pengguna lain (Khusus Admin)",
+        "description": "Menonaktifkan mencabut semua sesi pengguna tersebut. Access token yang sudah terbit tetap berlaku sampai kedaluwarsa (ACCESS_TOKEN_TTL_SECONDS). Peran tidak bisa diubah: admin dan warga memakai cara login berbeda.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "isActive"
+                ],
+                "properties": {
+                  "isActive": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tersimpan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "user": {
+                          "$ref": "#/components/schemas/UserProfile"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validasi gagal / id bukan UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Bukan Admin"
+          },
+          "404": {
+            "description": "Pengguna tidak ditemukan"
+          },
+          "409": {
+            "description": "CANNOT_CHANGE_SELF: admin tidak bisa menonaktifkan akunnya sendiri",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           }
         }
       }

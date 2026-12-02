@@ -76,7 +76,9 @@ export async function rotateRefreshToken(
   }
 
   const user = await findUserById(pool, existing.user_id)
-  if (!user) {
+  if (!user || !user.isActive) {
+    // Akun dinonaktifkan admin: sesi ini tidak boleh diperpanjang lagi
+    await revokeActiveTokensInFamily(pool, existing.family_id)
     return { status: 'invalid' }
   }
 

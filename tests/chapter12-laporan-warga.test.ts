@@ -1,98 +1,110 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { execTestSql, resetTestDatabase } from './helpers/db'
 import { adminAuth, createWarga, reportItem, syncReports, wargaAuth } from './helpers/auth'
-import { TEST_GOOGLE_CLIENT_ID } from '../src/config/env'
-import { overrideGoogleJwksForTests } from '../src/infrastructure/auth/googleIdToken'
+import { googleToken, installFakeGoogle, uninstallFakeGoogle } from './helpers/google'
 import { clearAllTileCache } from '../src/infrastructure/cache/tileCache'
 import { SEED_IDS, SEED_WARGA, seedDatabase } from '../src/infrastructure/database/seed'
 import { app } from '../src/index'
 import { clearRateLimitBucketsForTests } from '../src/middlewares/rateLimit'
 
-/** Kunci RSA buatan sendiri berperan sebagai "Google" agar tes tidak butuh internet. */
-let signingKey: CryptoKey
-const KID = 'kunci-uji-1'
-
-async function googleToken(claims: Record<string, unknown> = {}, kid = KID): Promise<string> {
-  const enc = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url')
-  const nowSec = Math.floor(Date.now() / 1000)
-  const head = enc({ alg: 'RS256', kid, typ: 'JWT' })
-  const body = enc({
-    iss: 'https://accounts.google.com',
-    aud: TEST_GOOGLE_CLIENT_ID,
-    sub: 'google-sub-budi',
-    email: 'Budi.Warga@gmail.com',
-    email_verified: true,
-    name: 'Budi Warga',
-    iat: nowSec,
-    exp: nowSec + 3600,
-    ...claims,
-  })
-  const sig = await crypto.subtle.sign(
-    'RSASSA-PKCS1-v1_5',
-    signingKey,
-    new TextEncoder().encode(`${head}.${body}`)
-  )
-  return `${head}.${body}.${Buffer.from(sig).toString('base64url')}`
-}
-
-function loginGoogle(idToken: string, consent: unknown = true) {
-  return app.request('/api/v1/auth/google', {
+// Rate limit /auth/* diuji di chapter5; di sini setiap panggilan memakai bucket bersih
+function post(path: string, body: unknown) {
+  clearRateLimitBucketsForTests()
+  return app.request(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ idToken, consent }),
+    body: JSON.stringify(body),
   })
 }
 
-beforeAll(async () => {
-  const pair = (await crypto.subtle.generateKey(
-    {
-      name: 'RSASSA-PKCS1-v1_5',
-      modulusLength: 2048,
-      publicExponent: new Uint8Array([1, 0, 1]),
-      hash: 'SHA-256',
-    },
-    true,
-    ['sign', 'verify']
-  )) as CryptoKeyPair
-  signingKey = pair.privateKey
-  const jwk = (await crypto.subtle.exportKey('jwk', pair.publicKey)) as JsonWebKey
-  overrideGoogleJwksForTests([{ kid: KID, kty: 'RSA', n: jwk.n!, e: jwk.e! }])
-})
+const loginGoogle = (idToken: string) => post('/api/v1/auth/google', { idToken })
 
-afterAll(() => overrideGoogleJwksForTests(null))
+async function dusunId(): Promise<string> {
+  const res = await app.request('/api/v1/admin-units?level=dusun')
+  return ((await res.json()) as { data: { items: { id: string }[] } }).data.items[0].id
+}
 
-describe('Chapter 12 — Login warga dengan Google', () => {
+async function registerBody(overrides: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+  return {
+    idToken: await googleToken(),
+    name: 'Budi Santoso',
+    phone: '0812-3456-7890',
+    password: 'RahasiaBudi2026',
+    adminUnitId: await dusunId(),
+    consent: true,
+    ...overrides,
+  }
+}
+
+beforeAll(installFakeGoogle)
+afterAll(uninstallFakeGoogle)
+
+describe('Chapter 12 — Registrasi & login warga (Google + data diri)', () => {
   beforeEach(async () => {
     await resetTestDatabase()
     clearRateLimitBucketsForTests()
     await seedDatabase()
   })
 
-  test('login pertama membuat akun warga (201), login berikutnya memakai akun yang sama (200)', async () => {
-    const first = await loginGoogle(await googleToken())
-    expect(first.status).toBe(201)
-    const firstBody = (await first.json()) as {
-      data: { accessToken: string; refreshToken: string; isNewUser: boolean; user: { id: string; email: string; role: string } }
+  test('Google belum terdaftar → 404; daftar (201) menyimpan data diri; lalu bisa masuk lewat Google & email', async () => {
+    const notYet = await loginGoogle(await googleToken())
+    expect(notYet.status).toBe(404)
+    expect(((await notYet.json()) as { error: { code: string } }).error.code).toBe('NOT_REGISTERED')
+
+    const reg = await post('/api/v1/auth/register', await registerBody())
+    expect(reg.status).toBe(201)
+    const regBody = (await reg.json()) as {
+      data: { accessToken: string; refreshToken: string; user: Record<string, unknown> }
     }
-    expect(firstBody.data.isNewUser).toBe(true)
-    expect(firstBody.data.user).toMatchObject({ email: 'budi.warga@gmail.com', role: 'warga' })
-    expect(firstBody.data.refreshToken).toBeDefined()
+    expect(regBody.data.refreshToken).toBeDefined()
+    expect(regBody.data.user).toMatchObject({
+      email: 'budi.warga@gmail.com',
+      name: 'Budi Santoso',
+      phone: '+6281234567890',
+      role: 'warga',
+    })
 
     const [row] = (await execTestSql(
-      `SELECT password_hash, google_sub, consent_at IS NOT NULL AS setuju FROM users WHERE id = $1::uuid`,
-      [firstBody.data.user.id]
-    )) as { password_hash: string | null; google_sub: string; setuju: boolean }[]
-    expect(row).toEqual({ password_hash: null, google_sub: 'google-sub-budi', setuju: true })
+      `SELECT google_sub, password_hash IS NOT NULL AS ada_sandi, admin_unit_id IS NOT NULL AS ada_dusun,
+              consent_at IS NOT NULL AS setuju
+       FROM users WHERE email = 'budi.warga@gmail.com'`
+    )) as Record<string, unknown>[]
+    expect(row).toEqual({ google_sub: 'google-sub-budi', ada_sandi: true, ada_dusun: true, setuju: true })
 
-    const second = await loginGoogle(await googleToken())
-    expect(second.status).toBe(200)
-    const secondBody = (await second.json()) as { data: { isNewUser: boolean; user: { id: string } } }
-    expect(secondBody.data.isNewUser).toBe(false)
-    expect(secondBody.data.user.id).toBe(firstBody.data.user.id)
+    expect((await loginGoogle(await googleToken())).status).toBe(200)
+    expect((await post('/api/v1/auth/warga/login', { email: 'budi.warga@gmail.com', password: 'RahasiaBudi2026' })).status).toBe(200)
 
-    // Token sesi bisa langsung dipakai mengirim laporan
-    const sync = await syncReports({ Authorization: `Bearer ${firstBody.data.accessToken}` }, [reportItem()])
+    // Token sesi langsung bisa dipakai mengirim laporan
+    const sync = await syncReports({ Authorization: `Bearer ${regBody.data.accessToken}` }, [reportItem()])
     expect(sync.status).toBe(200)
+  })
+
+  test('semua data diri wajib; HP & dusun divalidasi; daftar ulang / email admin / HP ganda ditolak', async () => {
+    for (const missing of ['name', 'phone', 'password', 'adminUnitId']) {
+      const body = await registerBody()
+      delete body[missing]
+      expect((await post('/api/v1/auth/register', body)).status).toBe(400)
+    }
+    expect((await post('/api/v1/auth/register', await registerBody({ consent: false }))).status).toBe(400)
+    expect((await post('/api/v1/auth/register', await registerBody({ phone: '12345' }))).status).toBe(400)
+    expect((await post('/api/v1/auth/register', await registerBody({ password: 'pendek' }))).status).toBe(400)
+    expect((await post('/api/v1/auth/register', await registerBody({ adminUnitId: crypto.randomUUID() }))).status).toBe(400)
+
+    // Nomor HP milik warga seed (format berbeda tetap dikenali sama)
+    const phoneTaken = await post('/api/v1/auth/register', await registerBody({ phone: '+62 812-0000-0001' }))
+    expect(phoneTaken.status).toBe(409)
+
+    // Email milik admin tidak bisa diambil alih lewat Google
+    const takeover = await post(
+      '/api/v1/auth/register',
+      await registerBody({ idToken: await googleToken({ sub: 'sub-penyerang', email: 'admin@kemitir.id' }) })
+    )
+    expect(takeover.status).toBe(409)
+
+    expect((await post('/api/v1/auth/register', await registerBody())).status).toBe(201)
+    const again = await post('/api/v1/auth/register', await registerBody({ phone: '081299998888' }))
+    expect(again.status).toBe(409)
+    expect(((await again.json()) as { error: { code: string } }).error.code).toBe('ALREADY_REGISTERED')
   })
 
   test('token palsu, aud lain, kedaluwarsa, atau email belum diverifikasi ditolak 401', async () => {
@@ -109,35 +121,17 @@ describe('Chapter 12 — Login warga dengan Google', () => {
       await googleToken({}, 'kid-tidak-dikenal'),
       `${h}.${p}.bukan-tanda-tangan-sah-sama-sekali`,
     ]) {
-      const res = await loginGoogle(token)
-      expect(res.status).toBe(401)
+      expect((await loginGoogle(token)).status).toBe(401)
+      expect((await post('/api/v1/auth/register', await registerBody({ idToken: token }))).status).toBe(401)
     }
   })
 
-  test('tanpa persetujuan privasi ditolak 400; email milik admin tidak bisa diambil alih (409)', async () => {
-    expect((await loginGoogle(await googleToken(), false)).status).toBe(400)
-
-    const takeover = await loginGoogle(
-      await googleToken({ sub: 'sub-penyerang', email: 'admin@kemitir.id' })
-    )
-    expect(takeover.status).toBe(409)
-  })
-
-  test('akun warga yang dinonaktifkan ditolak 403', async () => {
+  test('akun warga yang dinonaktifkan ditolak 403 (Google) dan 401 (kata sandi)', async () => {
     await execTestSql(`UPDATE users SET is_active = false WHERE id = $1::uuid`, [SEED_IDS.wargaUserId])
-    const res = await loginGoogle(
-      await googleToken({ sub: SEED_WARGA.googleSub, email: SEED_WARGA.email })
-    )
+    const res = await loginGoogle(await googleToken({ sub: SEED_WARGA.googleSub, email: SEED_WARGA.email }))
     expect(res.status).toBe(403)
-  })
-
-  test('warga tidak bisa login dengan kata sandi', async () => {
-    const res = await app.request('/api/v1/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: SEED_WARGA.email, password: 'apa-saja-12345' }),
-    })
-    expect(res.status).toBe(401)
+    const pw = await post('/api/v1/auth/warga/login', { email: SEED_WARGA.email, password: SEED_WARGA.password })
+    expect(pw.status).toBe(401)
   })
 })
 

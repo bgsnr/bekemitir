@@ -14,6 +14,15 @@ export const SEED_WARGA = Object.freeze({
   email: 'warga@kemitir.id',
   googleSub: 'seed-google-sub-warga-kemitir',
   name: 'Warga Contoh Kemitir',
+  phone: '+6281200000001',
+  /** Untuk mencoba login manual (email + kata sandi) di app saat development. */
+  password: 'WargaKemitir2026!',
+})
+
+/** Admin seed: login web dengan username + kata sandi. */
+export const SEED_ADMIN = Object.freeze({
+  username: 'admin',
+  password: 'AdminKemitir2026!',
 })
 
 interface SampleDusunFeature {
@@ -143,7 +152,7 @@ const SAMPLE_REPORTS = [
 export async function seedDatabase(): Promise<void> {
   await runMigrations()
 
-  const adminHash = await hashPassword('AdminKemitir2026!')
+  const adminHash = await hashPassword(SEED_ADMIN.password)
 
   // Seed memakai akun pemilik (alat tim teknis, bukan jalur request API)
   const pool = getOwnerPool()
@@ -154,16 +163,24 @@ export async function seedDatabase(): Promise<void> {
     )
 
     await tx.unsafe(
-      `INSERT INTO users (id, email, password_hash, name, role)
-       VALUES ($1, $2, $3, $4, 'admin')
-       ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash`,
-      [SEED_IDS.adminUserId, 'admin@kemitir.id', adminHash, 'Admin GIS Kemitir']
+      `INSERT INTO users (id, username, email, password_hash, name, role)
+       VALUES ($1, $2, $3, $4, $5, 'admin')
+       ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, username = EXCLUDED.username`,
+      [SEED_IDS.adminUserId, SEED_ADMIN.username, 'admin@kemitir.id', adminHash, 'Admin GIS Kemitir']
     )
+    // Dusun warga contoh diisi setelah admin_units dibuat (lihat bawah)
     await tx.unsafe(
-      `INSERT INTO users (id, email, google_sub, name, role, consent_at)
-       VALUES ($1, $2, $3, $4, 'warga', NOW())
-       ON CONFLICT (email) DO NOTHING`,
-      [SEED_IDS.wargaUserId, SEED_WARGA.email, SEED_WARGA.googleSub, SEED_WARGA.name]
+      `INSERT INTO users (id, email, google_sub, phone, password_hash, name, role, consent_at)
+       VALUES ($1, $2, $3, $4, $5, $6, 'warga', NOW())
+       ON CONFLICT (email) DO UPDATE SET phone = EXCLUDED.phone, password_hash = EXCLUDED.password_hash`,
+      [
+        SEED_IDS.wargaUserId,
+        SEED_WARGA.email,
+        SEED_WARGA.googleSub,
+        SEED_WARGA.phone,
+        await hashPassword(SEED_WARGA.password),
+        SEED_WARGA.name,
+      ]
     )
 
     await tx.unsafe(
@@ -213,6 +230,11 @@ export async function seedDatabase(): Promise<void> {
         ]
       )
     }
+    await tx.unsafe(
+      `UPDATE users SET admin_unit_id = (SELECT id FROM admin_units WHERE kode = $2)
+       WHERE id = $1 AND admin_unit_id IS NULL`,
+      [SEED_IDS.wargaUserId, SAMPLE_DUSUN_FEATURES[0].properties.kode_dusun]
+    )
 
     // Laporan contoh dimasukkan langsung dengan statusnya (akun pemilik melewati RLS)
     for (const r of SAMPLE_REPORTS) {

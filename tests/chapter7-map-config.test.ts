@@ -4,18 +4,8 @@ import { clearAllTileCache } from '../src/infrastructure/cache/tileCache'
 import { SEED_IDS, seedDatabase } from '../src/infrastructure/database/seed'
 import { app } from '../src/index'
 import { clearRateLimitBucketsForTests } from '../src/middlewares/rateLimit'
-import { wargaAuth } from './helpers/auth'
+import { adminAccessToken, wargaAuth } from './helpers/auth'
 
-async function loginMobile(email: string, password: string): Promise<string> {
-  const res = await app.request('/api/v1/auth/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password, clientType: 'mobile' }),
-  })
-  expect(res.status).toBe(200)
-  const json = (await res.json()) as { data: { accessToken: string } }
-  return json.data.accessToken
-}
 
 describe('Chapter 7 — Server-Driven 3D Map Config (Opsi A -> Opsi B), Presets & Layer Metadata', () => {
   beforeEach(async () => {
@@ -92,7 +82,7 @@ describe('Chapter 7 — Server-Driven 3D Map Config (Opsi A -> Opsi B), Presets 
   })
 
   test('Admin dapat melakukan upgrade live dari Opsi A ke Opsi B (DTM + Orthofoto Drone PMTiles) tanpa ubah kode klien', async () => {
-    const adminToken = await loginMobile('admin@kemitir.id', 'AdminKemitir2026!')
+    const adminToken = await adminAccessToken()
 
     const patchRes = await app.request('/api/v1/map-config', {
       method: 'PATCH',
@@ -130,7 +120,7 @@ describe('Chapter 7 — Server-Driven 3D Map Config (Opsi A -> Opsi B), Presets 
   })
 
   test('PATCH /api/v1/map-config menolak input tidak valid & path traversal via Zod (400)', async () => {
-    const adminToken = await loginMobile('admin@kemitir.id', 'AdminKemitir2026!')
+    const adminToken = await adminAccessToken()
 
     const badCoordRes = await app.request('/api/v1/map-config', {
       method: 'PATCH',
@@ -154,7 +144,7 @@ describe('Chapter 7 — Server-Driven 3D Map Config (Opsi A -> Opsi B), Presets 
   })
 
   test('Admin dapat membuat & menghapus preset overlay serta memperbarui metadata layer spasial', async () => {
-    const adminToken = await loginMobile('admin@kemitir.id', 'AdminKemitir2026!')
+    const adminToken = await adminAccessToken()
 
     const createRes = await app.request('/api/v1/map-config/presets', {
       method: 'POST',

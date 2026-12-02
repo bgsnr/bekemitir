@@ -44,12 +44,25 @@ export const components = {
     },
     UserProfile: {
       type: 'object',
-      required: ['id', 'email', 'name', 'role'],
+      required: ['id', 'username', 'email', 'phone', 'name', 'role', 'isActive', 'adminUnitId'],
       properties: {
         id: { type: 'string', format: 'uuid' },
-        email: { type: 'string', format: 'email', example: 'warga@kemitir.id' },
+        username: { type: ['string', 'null'], description: 'Login admin di web; null untuk warga', example: 'admin' },
+        email: {
+          type: ['string', 'null'],
+          format: 'email',
+          description: 'Email Google warga; boleh null untuk admin',
+          example: 'warga@kemitir.id',
+        },
+        phone: { type: ['string', 'null'], description: 'Wajib untuk warga, format +628…', example: '+6281200000001' },
         name: { type: 'string', example: 'Warga Contoh Kemitir' },
-        role: { type: 'string', enum: ['anon', 'warga', 'admin'] },
+        role: { type: 'string', enum: ['warga', 'admin'] },
+        isActive: { type: 'boolean' },
+        adminUnitId: {
+          type: ['string', 'null'],
+          format: 'uuid',
+          description: 'Dusun domisili dari GET /admin-units?level=dusun (wajib untuk warga)',
+        },
       },
     },
     SpatialLayer: {

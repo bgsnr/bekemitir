@@ -2,24 +2,19 @@ import { config } from '../../config/env'
 import { toPublicUser, type PublicUserProfile } from '../../entities/user'
 import { verifyGoogleIdToken } from '../../infrastructure/auth/googleIdToken'
 import { getPgPool } from '../../infrastructure/database/client'
-import {
-  findUserByEmail,
-  findUserByGoogleSub,
-  insertGoogleWargaUser,
-} from '../../repositories/user.repository'
+import { findUserByGoogleSub } from '../../repositories/user.repository'
 import { createSessionTokens, type SessionTokens } from './createSession'
 
 export type GoogleLoginResult =
   | { status: 'not_configured' }
   | { status: 'invalid_token' }
+  | { status: 'not_registered' }
   | { status: 'inactive' }
-  | { status: 'email_taken' }
-  | { status: 'ok'; session: SessionTokens; user: PublicUserProfile; isNewUser: boolean }
+  | { status: 'ok'; session: SessionTokens; user: PublicUserProfile }
 
 /**
- * Login warga di app dengan ID token Google. Login pertama membuat akun warga otomatis
- * (persetujuan kebijakan privasi sudah divalidasi di controller). Sesi selalu tipe mobile.
- * Email yang sudah dipakai akun non-Google (mis. admin) ditolak agar tidak bisa diambil alih.
+ * Warga yang sudah terdaftar masuk dengan ID token Google (sesi mobile). Akun TIDAK dibuat di sini:
+ * warga baru harus melengkapi data diri lewat POST /auth/register.
  */
 export async function loginWithGoogle(idToken: string): Promise<GoogleLoginResult> {
   if (config.googleClientIds.length === 0) return { status: 'not_configured' }
@@ -27,23 +22,10 @@ export async function loginWithGoogle(idToken: string): Promise<GoogleLoginResul
   const identity = await verifyGoogleIdToken(idToken, config.googleClientIds)
   if (!identity) return { status: 'invalid_token' }
 
-  const pool = getPgPool()
-  let user = await findUserByGoogleSub(pool, identity.sub)
-  let isNewUser = false
-
-  if (!user) {
-    if (await findUserByEmail(pool, identity.email)) return { status: 'email_taken' }
-    user = await insertGoogleWargaUser(pool, {
-      id: crypto.randomUUID(),
-      googleSub: identity.sub,
-      email: identity.email,
-      name: identity.name,
-    })
-    isNewUser = true
-  }
-
+  const user = await findUserByGoogleSub(getPgPool(), identity.sub)
+  if (!user || user.role !== 'warga') return { status: 'not_registered' }
   if (!user.isActive) return { status: 'inactive' }
 
   const session = await createSessionTokens(user, 'mobile')
-  return { status: 'ok', session, user: toPublicUser(user), isNewUser }
+  return { status: 'ok', session, user: toPublicUser(user) }
 }
