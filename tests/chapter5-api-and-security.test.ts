@@ -64,6 +64,35 @@ describe('Chapter 5 — Security Headers, O(1) CORS Allowlist & Rate Limiter', (
     expect(body.error.code).toBe('PAYLOAD_TOO_LARGE')
   })
 
+  test('menolak body chunked (tanpa Content-Length) > 1 MB dengan 413', async () => {
+    const chunk = new Uint8Array(256 * 1024).fill(32)
+    let sent = 0
+    const body = new ReadableStream<Uint8Array>({
+      pull(ctrl) {
+        if (sent++ < 8) ctrl.enqueue(chunk) // 2 MB total
+        else ctrl.close()
+      },
+    })
+    const res = await app.request('/api/v1/priorities/calculate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      duplex: 'half',
+    } as RequestInit)
+    expect(res.status).toBe(413)
+  })
+
+  test('body JSON rusak dijawab 400 BAD_REQUEST, bukan 500', async () => {
+    const res = await app.request('/api/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: 'bukan json',
+    })
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { error: { code: string } }
+    expect(body.error.code).toBe('BAD_REQUEST')
+  })
+
   test('rate limiter membatasi brute-force login > 10 request / menit dengan 429 + Retry-After', async () => {
     for (let i = 0; i < 10; i++) {
       const r = await app.request('/api/v1/auth/login', {

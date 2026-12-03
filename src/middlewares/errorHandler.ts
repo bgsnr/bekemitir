@@ -1,7 +1,12 @@
 import type { ErrorHandler, NotFoundHandler } from 'hono'
+import { HTTPException } from 'hono/http-exception'
 import { fail } from '../utils/response'
 
 export const globalErrorHandler: ErrorHandler = (err, c) => {
+  // Mis. zValidator melempar HTTPException(400) untuk body JSON yang rusak
+  if (err instanceof HTTPException && err.status < 500) {
+    return fail(c, 'BAD_REQUEST', 'Permintaan tidak valid.', err.status)
+  }
   if (err.message === 'FORBIDDEN') {
     return fail(c, 'FORBIDDEN', 'Akses ditolak.', 403)
   }

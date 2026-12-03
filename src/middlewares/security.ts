@@ -1,4 +1,5 @@
 import type { MiddlewareHandler } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { config } from '../config/env'
 import { fail } from '../utils/response'
 
@@ -40,23 +41,19 @@ export function securityAndCorsMiddleware(): MiddlewareHandler {
 }
 
 /**
- * Membatasi ukuran payload body dalam O(1) untuk mencegah serangan Memory Exhaustion
- * sebelum JSON.parse dijalankan.
+ * Membatasi ukuran payload body untuk mencegah serangan Memory Exhaustion sebelum JSON.parse.
+ * Content-Length dicek O(1); body tanpa Content-Length (Transfer-Encoding: chunked) dihitung
+ * saat dibaca dan diputus begitu melewati batas.
  */
 export function bodySizeLimit(maxBytes = 1_048_576): MiddlewareHandler {
-  return async (c, next) => {
-    const contentLengthHeader = c.req.header('Content-Length')
-    if (contentLengthHeader) {
-      const length = Number(contentLengthHeader)
-      if (!Number.isNaN(length) && length > maxBytes) {
-        return fail(
-          c,
-          'PAYLOAD_TOO_LARGE',
-          `Ukuran request melebihi batas maksimum (${Math.round(maxBytes / 1024)} KB).`,
-          413
-        )
-      }
-    }
-    await next()
-  }
+  return bodyLimit({
+    maxSize: maxBytes,
+    onError: (c) =>
+      fail(
+        c,
+        'PAYLOAD_TOO_LARGE',
+        `Ukuran request melebihi batas maksimum (${Math.round(maxBytes / 1024)} KB).`,
+        413
+      ),
+  })
 }
