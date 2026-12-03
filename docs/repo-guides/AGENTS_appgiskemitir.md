@@ -13,7 +13,7 @@ Repo ini adalah klien mobile dari backend [`bekemitir`](https://github.com/bgsnr
 ## Autentikasi Mobile (Bearer Access Token + Refresh Token)
 
 - **Jangan gunakan cookie browser.**
-- Saat login: `POST /api/v1/auth/login` dengan `{ email, password, clientType: 'mobile' }` (atau header `X-Client-Type: mobile`).
+- Saat login warga: `POST /api/v1/auth/google` (akun Google; pendaftaran pertama lewat `POST /api/v1/auth/register` + data diri) atau `POST /api/v1/auth/warga/login` `{ email, password }`, dengan `clientType: 'mobile'`. Endpoint `/auth/login` khusus admin web.
 - Simpan `accessToken` di memori dan `refreshToken` di penyimpanan terenkripsi Android (`EncryptedSharedPreferences` / Keystore).
 - Kirim `Authorization: Bearer <accessToken>` pada setiap request terautentikasi.
 - Saat `401`: panggil `POST /api/v1/auth/refresh` dengan `{ refreshToken }` dan **segera timpa** refresh token lama dengan yang baru (backend menerapkan *Refresh Token Reuse Detection*).

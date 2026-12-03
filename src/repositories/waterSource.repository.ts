@@ -83,7 +83,8 @@ export async function findWaterSources(
        AND ($1::text IS NULL OR ws.jenis = $1)
        AND ($2::text IS NULL OR ws.kondisi_terkini = $2)
        AND ($3::text IS NULL OR ws.akses = $3)
-     ORDER BY ws.kode ASC`,
+     ORDER BY ws.kode ASC
+     LIMIT 1000`, // shortcut: batas keras tanpa paginasi, cukup untuk 1 desa; tambah paginasi bila sumber air > 1000
     [filter.jenis ?? null, filter.kondisi ?? null, filter.akses ?? null]
   )) as WaterSourceRow[]
   return rows.map(mapRow)

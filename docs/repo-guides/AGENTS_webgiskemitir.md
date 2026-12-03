@@ -14,7 +14,7 @@ Repo ini adalah klien web dari backend [`bekemitir`](https://github.com/bgsnr/be
 
 - Wajib kirim `credentials: 'include'` pada semua `fetch` ke `/api/v1/*`.
 - **Dilarang** menyimpan JWT di `localStorage` atau `sessionStorage` di klien web.
-- Saat login: `POST /api/v1/auth/login` dengan `{ email, password, clientType: 'web' }`.
+- Saat login admin: `POST /api/v1/auth/login` dengan `{ username, password, clientType: 'web' }` (username, bukan email).
 - Saat access token kedaluwarsa (`401`): panggil `POST /api/v1/auth/refresh` (cookie refresh dikirim otomatis oleh browser) lalu ulangi request.
 
 ## Peta 3D & Multi-Layer Overlay (Mapbox GL JS)
