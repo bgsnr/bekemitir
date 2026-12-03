@@ -23,7 +23,7 @@ export async function insertFeatures(
      SELECT
        $1::uuid,
        u.props::jsonb,
-       ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(u.geom_json), 4326))
+       ST_MakeValid(ST_Force2D(ST_SetSRID(ST_GeomFromGeoJSON(u.geom_json), 4326)))
      FROM UNNEST($2::text[], $3::text[]) AS u(props, geom_json)`,
     [layerId, propsArr, geomJsonArr]
   )

@@ -10,8 +10,8 @@ export interface CachedVectorLayerMeta {
 
 const tileCache = new BoundedLruCache<Uint8Array>({
   maxEntries: 512,
-  maxBytes: 32 * 1024 * 1024, // Maksimal 32 MB RAM untuk tile cache
-  ttlMs: 5 * 60 * 1000, // 5 menit
+  maxBytes: 32 * 1024 * 1024,
+  ttlMs: 5 * 60 * 1000,
 })
 
 // Cache metadata layer (TTL 30 detik) agar cache hit tile = 0 query DB
@@ -20,11 +20,35 @@ const vectorLayerMetaCache = new BoundedLruCache<CachedVectorLayerMeta | null>({
   ttlMs: 30_000,
 })
 
-/** Slug layer dinamis laporan warga terverifikasi (dibangkitkan dari drought_reports, bukan spatial_layers). */
+/** Slug layer MVT dinamis yang dibangkitkan langsung dari tabel domain PostGIS. */
 export const REPORTS_LAYER_SLUG = 'laporan'
+export const WATER_SOURCES_LAYER_SLUG = 'sumber-air'
+export const PARTICIPATORY_LAYER_SLUG = 'partisipatif'
+export const ROADS_LAYER_SLUG = 'jalan-desa'
+export const PRIORITIES_LAYER_SLUG = 'prioritas-dusun'
 
-// Token versi layer `laporan`; diganti setiap ada laporan yang berubah status (mis. diverifikasi)
-let reportsVersionToken = 'v1'
+export type DynamicTileSlug =
+  | typeof REPORTS_LAYER_SLUG
+  | typeof WATER_SOURCES_LAYER_SLUG
+  | typeof PARTICIPATORY_LAYER_SLUG
+  | typeof ROADS_LAYER_SLUG
+  | typeof PRIORITIES_LAYER_SLUG
+
+export const DYNAMIC_TILE_SLUGS: readonly DynamicTileSlug[] = [
+  REPORTS_LAYER_SLUG,
+  WATER_SOURCES_LAYER_SLUG,
+  PARTICIPATORY_LAYER_SLUG,
+  ROADS_LAYER_SLUG,
+  PRIORITIES_LAYER_SLUG,
+]
+
+const dynamicVersions: Record<DynamicTileSlug, string> = {
+  [REPORTS_LAYER_SLUG]: 'v1',
+  [WATER_SOURCES_LAYER_SLUG]: 'v1',
+  [PARTICIPATORY_LAYER_SLUG]: 'v1',
+  [ROADS_LAYER_SLUG]: 'v1',
+  [PRIORITIES_LAYER_SLUG]: 'v1',
+}
 
 export function getCachedTile(cacheKey: string): Uint8Array | undefined {
   return tileCache.get(cacheKey)
@@ -34,7 +58,6 @@ export function setCachedTile(cacheKey: string, buffer: Uint8Array): void {
   tileCache.set(cacheKey, buffer, Math.max(1, buffer.byteLength))
 }
 
-/** `undefined` = belum di-cache; `null` = di-cache sebagai "layer tidak ditemukan". */
 export function getCachedVectorLayerMeta(metaKey: string): CachedVectorLayerMeta | null | undefined {
   return vectorLayerMetaCache.get(metaKey)
 }
@@ -43,13 +66,21 @@ export function setCachedVectorLayerMeta(metaKey: string, meta: CachedVectorLaye
   vectorLayerMetaCache.set(metaKey, meta, 128)
 }
 
+export function getDynamicTileVersion(slug: DynamicTileSlug): string {
+  return dynamicVersions[slug]
+}
+
+export function bumpDynamicTileVersion(slug: DynamicTileSlug): void {
+  dynamicVersions[slug] = `v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+  tileCache.deleteByPrefix(`${slug}:`)
+}
+
 export function getReportsVersionToken(): string {
-  return reportsVersionToken
+  return dynamicVersions[REPORTS_LAYER_SLUG]
 }
 
 export function bumpReportsTileVersion(): void {
-  reportsVersionToken = `v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
-  tileCache.deleteByPrefix(`${REPORTS_LAYER_SLUG}:`)
+  bumpDynamicTileVersion(REPORTS_LAYER_SLUG)
 }
 
 export function invalidateTileCacheForLayer(layerSlug: string): void {

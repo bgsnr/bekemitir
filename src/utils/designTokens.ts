@@ -17,6 +17,18 @@ export const DESIGN_TOKENS = Object.freeze({
     textSecondary: '#405648',
     border: '#D8D9C7',
   }),
+  dark: Object.freeze({
+    primary: '#5CD68D',
+    primaryDark: '#0B2919',
+    primaryLight: '#1B3B29',
+    secondary: '#E5D58E',
+    secondaryLight: '#E5D58E',
+    surface: '#132119',
+    background: '#0C1611',
+    textPrimary: '#ECF4EE',
+    textSecondary: '#A7BDB0',
+    border: '#263D30',
+  }),
   droughtSeverity: Object.freeze({
     normal: '#16A34A',
     waspada: '#EAB308',

@@ -1,16 +1,29 @@
 import { ANON_RLS_CONTEXT, type RlsContext } from '../../entities/auth'
 import type { TileResult } from '../../entities/tile'
 import {
+  DYNAMIC_TILE_SLUGS,
   getCachedTile,
   getCachedVectorLayerMeta,
-  getReportsVersionToken,
+  getDynamicTileVersion,
+  PARTICIPATORY_LAYER_SLUG,
+  PRIORITIES_LAYER_SLUG,
   REPORTS_LAYER_SLUG,
+  ROADS_LAYER_SLUG,
   setCachedTile,
   setCachedVectorLayerMeta,
+  WATER_SOURCES_LAYER_SLUG,
   type CachedVectorLayerMeta,
+  type DynamicTileSlug,
 } from '../../infrastructure/cache/tileCache'
 import { withPgRls } from '../../infrastructure/database/client'
-import { queryLayerMvt, queryReportsMvt } from '../../repositories/tile.repository'
+import {
+  queryLayerMvt,
+  queryParticipatoryMvt,
+  queryPrioritiesMvt,
+  queryReportsMvt,
+  queryRoadsMvt,
+  queryWaterSourcesMvt,
+} from '../../repositories/tile.repository'
 import { isValidTileCoord } from '../../utils/tileMath'
 import { getLayerBySlug } from '../layer/getLayer'
 
@@ -19,7 +32,6 @@ function makeWeakEtag(cacheKey: string): string {
   return `W/"${hashHex}"`
 }
 
-/** Metadata layer dari cache memori (0 query DB saat cache hit), dipisah per cakupan akses. */
 async function resolveVectorLayerMeta(
   layerSlug: string,
   rls: RlsContext
@@ -47,9 +59,12 @@ async function resolveVectorLayerMeta(
   return meta
 }
 
-/** Tile laporan terverifikasi — isinya sama untuk semua peminta, jadi selalu dibuat sebagai publik. */
-async function getReportsTile(z: number, x: number, y: number): Promise<TileResult> {
-  const cacheKey = `${REPORTS_LAYER_SLUG}:${getReportsVersionToken()}:${z}/${x}/${y}`
+function isDynamicSlug(slug: string): slug is DynamicTileSlug {
+  return (DYNAMIC_TILE_SLUGS as readonly string[]).includes(slug)
+}
+
+async function getDynamicTile(slug: DynamicTileSlug, z: number, x: number, y: number): Promise<TileResult> {
+  const cacheKey = `${slug}:${getDynamicTileVersion(slug)}:${z}/${x}/${y}`
   const etag = makeWeakEtag(cacheKey)
 
   const cached = getCachedTile(cacheKey)
@@ -57,18 +72,25 @@ async function getReportsTile(z: number, x: number, y: number): Promise<TileResu
     return { buffer: cached, etag, cacheHit: true, isDynamic: true }
   }
 
-  const buffer = await withPgRls(ANON_RLS_CONTEXT, (tx) => queryReportsMvt(tx, { z, x, y }))
+  const buffer = await withPgRls(ANON_RLS_CONTEXT, (tx) => {
+    switch (slug) {
+      case REPORTS_LAYER_SLUG:
+        return queryReportsMvt(tx, { z, x, y })
+      case WATER_SOURCES_LAYER_SLUG:
+        return queryWaterSourcesMvt(tx, { z, x, y })
+      case PARTICIPATORY_LAYER_SLUG:
+        return queryParticipatoryMvt(tx, { z, x, y })
+      case ROADS_LAYER_SLUG:
+        return queryRoadsMvt(tx, { z, x, y })
+      case PRIORITIES_LAYER_SLUG:
+        return queryPrioritiesMvt(tx, { z, x, y })
+    }
+  })
+
   setCachedTile(cacheKey, buffer)
-  return { buffer, etag, cacheHit: false, isDynamic: true }
+  return { buffer: buffer, etag, cacheHit: false, isDynamic: true }
 }
 
-/**
- * Menghasilkan binary Vector Tile (.mvt) untuk layer tertentu pada koordinat (z, x, y).
- * Kompleksitas:
- * - Cache Hit: O(1)
- * - Cache Miss: O(log N + M) melalui indeks GiST (PostGIS), dibatasi LIMIT 5000.
- * Mengembalikan null bila layer vektor tidak ditemukan / tidak boleh diakses.
- */
 export async function getVectorTile(
   layerSlug: string,
   z: number,
@@ -80,8 +102,8 @@ export async function getVectorTile(
     throw new Error('INVALID_TILE_COORD')
   }
 
-  if (layerSlug === REPORTS_LAYER_SLUG) {
-    return getReportsTile(z, x, y)
+  if (isDynamicSlug(layerSlug)) {
+    return getDynamicTile(layerSlug, z, x, y)
   }
 
   const layer = await resolveVectorLayerMeta(layerSlug, rls)
