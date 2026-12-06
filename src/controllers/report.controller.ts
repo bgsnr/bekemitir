@@ -124,7 +124,12 @@ export const patchStatus = factory.createHandlers(
     }
     const body = c.req.valid('json')
     const result = await changeReportStatus(
-      { reportId: id, to: body.status, catatan: body.catatan ?? '' },
+      {
+        reportId: id,
+        to: body.status,
+        severity: body.severity,
+        catatan: body.catatan ?? '',
+      },
       getRlsFromContext(c)
     )
     if (result.status === 'not_found') {
@@ -134,7 +139,7 @@ export const patchStatus = factory.createHandlers(
       return fail(
         c,
         'INVALID_STATUS_TRANSITION',
-        `Status "${result.from}" tidak bisa diubah menjadi "${body.status}". Pilihan: ${
+        `Status "${result.from}" tidak bisa diubah menjadi "${body.status ?? result.from}". Pilihan: ${
           result.allowed.join(', ') || '(tidak ada, status final)'
         }.`,
         409

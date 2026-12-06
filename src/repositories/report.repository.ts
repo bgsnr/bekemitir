@@ -225,23 +225,41 @@ export async function insertInitialStatusHistory(
   )
 }
 
-/** Status laporan saat ini, dikunci untuk diubah dalam transaksi yang sama. */
-export async function lockReportStatus(db: SQL, reportId: string): Promise<ReportStatus | null> {
+/** Status & keparahan laporan saat ini, dikunci untuk diubah dalam transaksi yang sama. */
+export async function lockReportForModeration(
+  db: SQL,
+  reportId: string
+): Promise<{ status: ReportStatus; severity: DroughtSeverity } | null> {
   const rows = (await db.unsafe(
-    `SELECT status FROM drought_reports WHERE id = $1::uuid AND deleted_at IS NULL FOR UPDATE`,
+    `SELECT status, severity FROM drought_reports WHERE id = $1::uuid AND deleted_at IS NULL FOR UPDATE`,
     [reportId]
-  )) as { status: ReportStatus }[]
-  return rows[0]?.status ?? null
+  )) as { status: ReportStatus; severity: DroughtSeverity }[]
+  return rows[0] ?? null
+}
+
+export async function lockReportStatus(db: SQL, reportId: string): Promise<ReportStatus | null> {
+  const row = await lockReportForModeration(db, reportId)
+  return row?.status ?? null
 }
 
 export async function updateReportStatus(
   db: SQL,
-  params: { reportId: string; from: ReportStatus; to: ReportStatus; adminId: string; catatan: string }
+  params: {
+    reportId: string
+    from: ReportStatus
+    to: ReportStatus
+    severity?: DroughtSeverity
+    adminId: string
+    catatan: string
+  }
 ): Promise<void> {
-  await db.unsafe(`UPDATE drought_reports SET status = $2 WHERE id = $1::uuid`, [
-    params.reportId,
-    params.to,
-  ])
+  await db.unsafe(
+    `UPDATE drought_reports
+     SET status = $2,
+         severity = COALESCE($3, severity)
+     WHERE id = $1::uuid`,
+    [params.reportId, params.to, params.severity ?? null]
+  )
   await db.unsafe(
     `INSERT INTO status_history (report_id, dari, ke, oleh, catatan)
      VALUES ($1::uuid, $2, $3, $4::uuid, $5)`,

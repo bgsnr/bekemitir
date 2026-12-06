@@ -22,6 +22,7 @@ authRoutes.post('/google', authRateLimiter, ...authController.googleLogin)
 authRoutes.post('/register', authRateLimiter, ...authController.register)
 authRoutes.post('/refresh', authRateLimiter, ...authController.refresh)
 authRoutes.post('/logout', ...authController.logout)
+authRoutes.get('/session', ...authController.session)
 authRoutes.get('/me', requireRole('warga', 'admin'), ...authController.me)
 authRoutes.patch('/me', requireRole('warga', 'admin'), ...authController.patchMe)
 // Menebak kata sandi lama dibatasi seketat login

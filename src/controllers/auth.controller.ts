@@ -214,6 +214,21 @@ export const logout = factory.createHandlers(async (c) => {
   return ok(c, { loggedOut: true })
 })
 
+/** GET /auth/session — cek sesi aktif tanpa melempar 401 pada pengunjung publik web */
+export const session = factory.createHandlers(async (c) => {
+  const auth = c.get('auth')
+  if (!auth?.isAuthenticated || auth.role === 'anon') {
+    const canRefresh = Boolean(getCookie(c, COOKIE_NAMES.refreshToken))
+    return ok(c, { authenticated: false, user: null, canRefresh })
+  }
+  const user = await getCurrentUser(auth.userId)
+  if (!user) {
+    clearWebAuthCookies(c)
+    return ok(c, { authenticated: false, user: null, canRefresh: false })
+  }
+  return ok(c, { authenticated: true, user, clientType: auth.client, canRefresh: false })
+})
+
 /** GET /auth/me */
 export const me = factory.createHandlers(async (c) => {
   const auth = c.get('auth')

@@ -224,6 +224,17 @@ export const authPaths = {
       },
     },
   },
+  '/api/v1/auth/session': {
+    get: {
+      tags: ['Auth'],
+      summary: 'Cek status sesi aktif tanpa mengembalikan 401 untuk pengunjung publik',
+      responses: {
+        '200': {
+          description: 'data: { authenticated: boolean, user: PublicUserProfile | null, canRefresh: boolean }',
+        },
+      },
+    },
+  },
   '/api/v1/auth/me': {
     get: {
       tags: ['Auth'],

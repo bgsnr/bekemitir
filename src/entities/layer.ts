@@ -78,7 +78,18 @@ export interface VectorFeatureInput {
 export interface ImportGeoJsonLayerInput {
   slug: string
   name: string
+  description?: string
+  groupCode?: string
+  layerCode?: string
+  displayOrder?: number
+  defaultOpacity?: number
+  styleConfig?: Record<string, unknown>
+  metadata?: Record<string, unknown>
   geojson: {
+    crs?: {
+      type: string
+      properties?: Record<string, unknown> | null
+    } | null
     features: { properties?: Record<string, unknown> | null; geometry: GeoJsonGeometry | null }[]
   }
 }

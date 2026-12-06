@@ -11,7 +11,12 @@ import { invalidateTileCacheForLayer } from '../../infrastructure/cache/tileCach
 import { withPgRls } from '../../infrastructure/database/client'
 import { upsertVectorLayer } from '../../repositories/layer.repository'
 import { deleteFeaturesByLayer, insertFeatures } from '../../repositories/vectorFeature.repository'
-import { computeGeoJsonBBox, findGeometryProblem } from '../../utils/geojson'
+import {
+  computeGeoJsonBBox,
+  findGeometryProblem,
+  normalizeGeometryToWgs84,
+  parseGeoJsonCrsSrid,
+} from '../../utils/geojson'
 
 export type ImportGeoJsonResult =
   | { status: 'invalid_geometry'; message: string }
@@ -27,10 +32,50 @@ function layerGeometryType(features: readonly VectorFeatureInput[]): LayerGeomet
   return features.some((f) => f.geometry.type === 'MultiPolygon') ? 'MultiPolygon' : 'Polygon'
 }
 
+function toTitleCaseWords(text: string): string {
+  return text
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ')
+}
+
+/** Menormalkan atribut GIS/BPS (Kelas -> kelas, nmsls -> label_singkat) agar konsisten di MVT & SQL. */
+export function normalizeFeatureProperties(
+  raw: Record<string, unknown> | null | undefined
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...(raw ?? {}) }
+  const rawKelas = out.kelas ?? out.Kelas ?? out.KELAS
+  if (typeof rawKelas === 'string' && rawKelas.trim().length > 0 && typeof out.kelas !== 'string') {
+    out.kelas = rawKelas.trim().toLowerCase()
+  }
+  const rawSkor = out.skor ?? out.Skor ?? out.SKOR
+  if (typeof rawSkor === 'number' && Number.isFinite(rawSkor) && out.skor === undefined) {
+    out.skor = Number(rawSkor.toFixed(3))
+  }
+  if (typeof out.nmsls === 'string' && !out.label_singkat) {
+    const nmsls = out.nmsls.trim()
+    const rtMatch = /^RT\s*0*(\d+)\s*RW\s*0*(\d+)\s*DUSUN\s+(.+)$/i.exec(nmsls)
+    if (rtMatch) {
+      const rt = rtMatch[1]!.padStart(2, '0')
+      const rw = rtMatch[2]!.padStart(2, '0')
+      const dusun = toTitleCaseWords(rtMatch[3]!)
+      out.label_singkat = `RT ${rt}/${rw} ${dusun}`
+      if (!out.dusun) out.dusun = `Dusun ${dusun}`
+    } else {
+      out.label_singkat = toTitleCaseWords(nmsls)
+    }
+  }
+  if (typeof out.Shape_Area === 'number' && Number.isFinite(out.Shape_Area) && out.luas_ha === undefined) {
+    out.luas_ha = Number((out.Shape_Area / 10000).toFixed(2))
+  }
+  return out
+}
+
 /**
- * Membuat / mengganti layer vektor dari GeoJSON FeatureCollection (EPSG:4326) dalam satu transaksi.
- * File desa berukuran KB–MB sehingga diproses langsung di request (tanpa antrean worker).
- * Fitur tanpa geometri dilewati; slug yang sudah ada diganti seluruh fiturnya.
+ * Membuat / mengganti layer vektor dari GeoJSON FeatureCollection dalam satu transaksi.
+ * Mendukung EPSG:4326 langsung maupun proyeksi UTM Selatan (EPSG:32748/32749/32750/23879) bila `crs` disertakan.
  */
 export async function importGeoJsonLayer(
   input: ImportGeoJsonLayerInput,
@@ -40,19 +85,30 @@ export async function importGeoJsonLayer(
     throw new Error('FORBIDDEN')
   }
 
+  const rawCrsName = input.geojson.crs?.properties?.name
+  const parsedSrid = rawCrsName !== undefined ? parseGeoJsonCrsSrid(rawCrsName) : 4326
+  if (rawCrsName !== undefined && parsedSrid === null) {
+    return {
+      status: 'invalid_geometry',
+      message: `CRS "${String(rawCrsName)}" belum didukung. Gunakan EPSG:4326 (WGS 84) atau EPSG:32749 (UTM 49S).`,
+    }
+  }
+  const srid = parsedSrid ?? 4326
+
   const features: VectorFeatureInput[] = []
   const rawFeatures = input.geojson.features
   for (let i = 0; i < rawFeatures.length; i++) {
-    const { geometry, properties } = rawFeatures[i]
-    if (!geometry) continue
+    const { geometry: rawGeom, properties } = rawFeatures[i]!
+    if (!rawGeom) continue
+    const geometry = srid !== 4326 ? normalizeGeometryToWgs84(rawGeom, srid) : rawGeom
     const problem = findGeometryProblem(geometry)
     if (problem) {
       return {
         status: 'invalid_geometry',
-        message: `Fitur ke-${i + 1}: ${problem}. Pastikan file diekspor dengan CRS EPSG:4326 (WGS 84).`,
+        message: `Fitur ke-${i + 1}: ${problem}. Pastikan file diekspor dengan CRS EPSG:4326 (WGS 84) atau menyertakan CRS EPSG:32749.`,
       }
     }
-    features.push({ properties: properties ?? {}, geometry })
+    features.push({ properties: normalizeFeatureProperties(properties), geometry })
   }
 
   if (features.length === 0) {
@@ -73,6 +129,13 @@ export async function importGeoJsonLayer(
       id: crypto.randomUUID(),
       slug: input.slug,
       name: input.name,
+      description: input.description,
+      groupCode: input.groupCode,
+      layerCode: input.layerCode,
+      displayOrder: input.displayOrder,
+      defaultOpacity: input.defaultOpacity,
+      styleConfig: input.styleConfig,
+      metadata: input.metadata,
       geometryType: layerGeometryType(features),
       bbox,
       featureCount: features.length,

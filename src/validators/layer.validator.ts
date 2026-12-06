@@ -68,10 +68,34 @@ export const MAX_GEOJSON_FEATURES = 50_000
 export const importGeoJsonSchema = z.object({
   slug: layerSlugSchema,
   name: z.string().min(2).max(120),
+  description: z.string().max(1000).optional(),
+  groupCode: z.enum(LAYER_GROUP_CODES).optional(),
+  layerCode: z
+    .string()
+    .max(16)
+    .regex(/^L-\d{2}$/, 'layerCode harus berformat L-01 s.d. L-99.')
+    .optional(),
+  displayOrder: z.number().int().min(0).max(1000).optional(),
+  defaultOpacity: z.number().min(0).max(1).optional(),
+  styleConfig: z
+    .record(z.string(), z.unknown())
+    .refine((val) => JSON.stringify(val).length <= 32_768, 'Ukuran styleConfig maksimal 32 KB.')
+    .optional(),
+  metadata: z
+    .record(z.string(), z.unknown())
+    .refine((val) => JSON.stringify(val).length <= 16_384, 'Ukuran metadata maksimal 16 KB.')
+    .optional(),
   // Struktur dasar saja; rentang koordinat & bentuk geometri dicek di use case
   // supaya file UTM menghasilkan satu pesan yang jelas, bukan ribuan error per titik.
   geojson: z.object({
     type: z.literal('FeatureCollection', { error: 'File harus berupa GeoJSON FeatureCollection.' }),
+    crs: z
+      .object({
+        type: z.string(),
+        properties: z.record(z.string(), z.unknown()).nullable().optional(),
+      })
+      .nullable()
+      .optional(),
     features: z
       .array(
         z.object({

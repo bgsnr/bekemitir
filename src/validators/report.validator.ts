@@ -54,8 +54,13 @@ export const photoPresignSchema = z.object({
 
 export const updateStatusSchema = z
   .object({
-    status: z.enum(['diverifikasi', 'ditindaklanjuti', 'selesai', 'ditolak']),
+    status: z.enum(['diverifikasi', 'ditindaklanjuti', 'selesai', 'ditolak']).optional(),
+    severity: severitySchema.optional(),
     catatan: z.string().trim().max(1000).optional(),
+  })
+  .refine((v) => v.status !== undefined || v.severity !== undefined, {
+    message: 'Minimal salah satu dari status atau severity wajib diisi.',
+    path: ['status'],
   })
   .refine((v) => v.status !== 'ditolak' || (v.catatan?.length ?? 0) >= 3, {
     message: 'Alasan penolakan (catatan) wajib diisi minimal 3 karakter.',

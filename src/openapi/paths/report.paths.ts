@@ -139,9 +139,10 @@ export const reportPaths = {
           'application/json': {
             schema: {
               type: 'object',
-              required: ['status'],
+              minProperties: 1,
               properties: {
                 status: { type: 'string', enum: ['diverifikasi', 'ditindaklanjuti', 'selesai', 'ditolak'] },
+                severity: { type: 'string', enum: ['normal', 'waspada', 'siaga', 'awas'] },
                 catatan: { type: 'string', maxLength: 1000 },
               },
             },

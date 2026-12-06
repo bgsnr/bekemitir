@@ -342,4 +342,48 @@ describe('Chapter 12 — Riwayat status (FR-REP-03) & filter antrean admin (FR-R
     expect((await queue('adminUnitId=bukan-uuid')).status).toBe(400)
     expect((await queue('severity=bencana')).status).toBe(400)
   })
+
+  test('admin dapat menyesuaikan tingkat keparahan saat verifikasi maupun terpisah, dan GET /auth/session mengembalikan 200 untuk pengunjung anonim', async () => {
+    const anonSession = await app.request('/api/v1/auth/session')
+    expect(anonSession.status).toBe(200)
+    expect(
+      (await anonSession.json()) as { data: { authenticated: boolean; user: unknown } }
+    ).toMatchObject({ data: { authenticated: false, user: null } })
+
+    const admin = await adminAuth()
+    const authedSession = await app.request('/api/v1/auth/session', { headers: admin })
+    expect(authedSession.status).toBe(200)
+    expect(
+      ((await authedSession.json()) as { data: { authenticated: boolean; user: { role: string } } }).data
+    ).toMatchObject({ authenticated: true, user: { role: 'admin' } })
+
+    const warga = await createWarga('tono@kemitir.id')
+    const sync = await syncReports(warga.auth, [reportItem({ severity: 'waspada' })])
+    const reportId = ((await sync.json()) as { data: { items: { id: string }[] } }).data.items[0].id
+
+    // Verifikasi sekaligus ubah keparahan dari waspada menjadi awas
+    const res1 = await app.request(`/api/v1/reports/${reportId}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...admin },
+      body: JSON.stringify({ status: 'diverifikasi', severity: 'awas', catatan: 'Cek lokasi kritis' }),
+    })
+    expect(res1.status).toBe(200)
+    const body1 = (await res1.json()) as {
+      data: { report: { status: string; severity: string; catatanStatus: string } }
+    }
+    expect(body1.data.report.status).toBe('diverifikasi')
+    expect(body1.data.report.severity).toBe('awas')
+    expect(body1.data.report.catatanStatus).toContain('Keparahan disesuaikan: waspada -> awas')
+
+    // Koreksi keparahan terpisah tanpa mengubah status
+    const res2 = await app.request(`/api/v1/reports/${reportId}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...admin },
+      body: JSON.stringify({ severity: 'siaga' }),
+    })
+    expect(res2.status).toBe(200)
+    const body2 = (await res2.json()) as { data: { report: { status: string; severity: string } } }
+    expect(body2.data.report.status).toBe('diverifikasi')
+    expect(body2.data.report.severity).toBe('siaga')
+  })
 })

@@ -92,7 +92,7 @@ export async function findLayers(db: SQL, includePrivate: boolean): Promise<Spat
   const rows = await db.unsafe(
     `SELECT * FROM spatial_layers
      WHERE is_public = true OR $1::boolean
-     ORDER BY created_at DESC LIMIT 100`,
+     ORDER BY display_order ASC, created_at DESC LIMIT 100`,
     [includePrivate]
   )
   return (rows as LayerRow[]).map(mapRowToLayerRecord)
@@ -235,6 +235,13 @@ export async function upsertVectorLayer(
     id: string
     slug: string
     name: string
+    description?: string
+    groupCode?: string
+    layerCode?: string
+    displayOrder?: number
+    defaultOpacity?: number
+    styleConfig?: Record<string, unknown>
+    metadata?: Record<string, unknown>
     geometryType: string
     bbox: BBox
     featureCount: number
@@ -242,10 +249,22 @@ export async function upsertVectorLayer(
 ): Promise<SpatialLayerRecord> {
   const rows = await db.unsafe(
     `INSERT INTO spatial_layers (
-       id, slug, name, layer_type, geometry_type, bbox, feature_count
-     ) VALUES ($1::uuid, $2, $3, 'vector_mvt', $4, $5::text::jsonb, $6)
+       id, slug, name, description, group_code, layer_code, display_order, default_opacity,
+       style_config, metadata, layer_type, geometry_type, bbox, feature_count
+     ) VALUES (
+       $1::uuid, $2, $3, COALESCE($4, ''), $5, $6, COALESCE($7, 0), COALESCE($8, 0.8),
+       COALESCE($9::text::jsonb, '{}'::jsonb), COALESCE($10::text::jsonb, '{}'::jsonb),
+       'vector_mvt', $11, $12::text::jsonb, $13
+     )
      ON CONFLICT (slug) DO UPDATE SET
        name = EXCLUDED.name,
+       description = COALESCE($4, spatial_layers.description),
+       group_code = COALESCE($5, spatial_layers.group_code),
+       layer_code = COALESCE($6, spatial_layers.layer_code),
+       display_order = COALESCE($7, spatial_layers.display_order),
+       default_opacity = COALESCE($8, spatial_layers.default_opacity),
+       style_config = COALESCE($9::text::jsonb, spatial_layers.style_config),
+       metadata = COALESCE($10::text::jsonb, spatial_layers.metadata),
        layer_type = 'vector_mvt',
        pmtiles_key = NULL,
        geometry_type = EXCLUDED.geometry_type,
@@ -257,6 +276,13 @@ export async function upsertVectorLayer(
       params.id,
       params.slug,
       params.name,
+      params.description ?? null,
+      params.groupCode ?? null,
+      params.layerCode ?? null,
+      params.displayOrder ?? null,
+      params.defaultOpacity ?? null,
+      params.styleConfig ? JSON.stringify(params.styleConfig) : null,
+      params.metadata ? JSON.stringify(params.metadata) : null,
       params.geometryType,
       JSON.stringify(params.bbox),
       params.featureCount,

@@ -98,9 +98,9 @@ export const layerPaths = {
     post: {
       tags: ['Layers'],
       summary:
-        'Buat atau ganti layer vektor dari GeoJSON FeatureCollection EPSG:4326, maks 10 MB (Khusus Admin)',
+        'Buat atau ganti layer vektor dari GeoJSON FeatureCollection (EPSG:4326 atau EPSG:32749), maks 10 MB (Khusus Admin)',
       description:
-        'Diproses langsung (tanpa antrean). Slug yang sudah ada diganti seluruh fiturnya. Koordinat di luar rentang lon/lat (mis. hasil ekspor UTM) ditolak dengan INVALID_GEOMETRY.',
+        'Diproses langsung tanpa antrean. Slug yang sudah ada diganti seluruh fiturnya. Mendukung reproyeksi otomatis bila properti crs menyertakan EPSG:32749 (UTM 49S); koordinat meter tanpa crs ditolak dengan INVALID_GEOMETRY.',
       security: [{ bearerAuth: [] }, { cookieAuth: [] }],
       requestBody: {
         required: true,
@@ -110,13 +110,19 @@ export const layerPaths = {
               type: 'object',
               required: ['slug', 'name', 'geojson'],
               properties: {
-                slug: { type: 'string', pattern: '^[a-z0-9-]+$', example: 'sumur-warga' },
-                name: { type: 'string', example: 'Sumur Warga Musim Kemarau' },
+                slug: { type: 'string', pattern: '^[a-z0-9-]+$', example: 'ancaman-kekeringan' },
+                name: { type: 'string', example: 'Peta Ancaman Kekeringan' },
+                description: { type: 'string' },
+                groupCode: { type: 'string', example: 'ancaman' },
+                layerCode: { type: 'string', example: 'L-10' },
+                displayOrder: { type: 'integer', example: 22 },
+                defaultOpacity: { type: 'number', example: 0.62 },
                 geojson: {
                   type: 'object',
                   required: ['type', 'features'],
                   properties: {
                     type: { type: 'string', const: 'FeatureCollection' },
+                    crs: { type: 'object', additionalProperties: true },
                     features: { type: 'array', minItems: 1, maxItems: 50000 },
                   },
                 },

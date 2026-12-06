@@ -119,6 +119,65 @@ describe('Chapter 4 — POST /layers/import-geojson', () => {
     expect(await getLayerBySlug('sumur-utm')).toBeNull()
   })
 
+  test('file QGIS ber-CRS EPSG:32749 3D MultiPolygon otomatis direproyeksikan ke WGS84 dan menormalkan Kelas', async () => {
+    const adminToken = await adminAccessToken()
+    const res = await importGeoJson(adminToken, {
+      slug: 'ancaman-kekeringan',
+      name: 'Peta Ancaman Kekeringan',
+      groupCode: 'ancaman',
+      layerCode: 'L-10',
+      displayOrder: 22,
+      defaultOpacity: 0.62,
+      geojson: {
+        type: 'FeatureCollection',
+        crs: { type: 'name', properties: { name: 'urn:ogc:def:crs:EPSG::32749' } },
+        features: [
+          {
+            type: 'Feature',
+            properties: {
+              nmsls: 'RT 003 RW 03 DUSUN NGOHO',
+              Shape_Area: 47107.65,
+              Kelas: 'Tinggi',
+            },
+            geometry: {
+              type: 'MultiPolygon',
+              coordinates: [
+                [
+                  [
+                    [419500.0, 9201100.0, 0.0],
+                    [419700.0, 9201100.0, 0.0],
+                    [419700.0, 9201300.0, 0.0],
+                    [419500.0, 9201300.0, 0.0],
+                    [419500.0, 9201100.0, 0.0],
+                  ],
+                ],
+              ],
+            },
+          },
+        ],
+      },
+    })
+    expect(res.status).toBe(201)
+
+    const layer = await getLayerBySlug('ancaman-kekeringan')
+    expect(layer).not.toBeNull()
+    expect(layer!.groupCode).toBe('ancaman')
+    expect(layer!.layerCode).toBe('L-10')
+    expect(layer!.geometryType).toBe('MultiPolygon')
+    expect(layer!.bbox[0]).toBeGreaterThan(110.26)
+    expect(layer!.bbox[2]).toBeLessThan(110.28)
+    expect(layer!.bbox[1]).toBeGreaterThan(-7.24)
+    expect(layer!.bbox[3]).toBeLessThan(-7.22)
+
+    const midLng = (layer!.bbox[0] + layer!.bbox[2]) / 2
+    const midLat = (layer!.bbox[1] + layer!.bbox[3]) / 2
+    const { x, y } = lngLatToTileXY(midLng, midLat, 14)
+    const tile = await getVectorTile('ancaman-kekeringan', 14, x, y)
+    const decoded = new TextDecoder().decode(tile!.buffer)
+    expect(decoded).toContain('tinggi')
+    expect(decoded).toContain('RT 03/03 Ngoho')
+  })
+
   test('warga ditolak 403 dan slug sistem ditolak 400', async () => {
     const wargaToken = (await wargaAuth()).Authorization.slice('Bearer '.length)
     const forbidden = await importGeoJson(wargaToken, {
