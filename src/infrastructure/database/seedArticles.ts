@@ -31,25 +31,25 @@ const COVER_HEIGHT = 675
 
 export const SAMPLE_ARTICLES: readonly SampleArticle[] = [
   {
-    slug: 'jadwal-dropping-air-bersih-dusun-krajan',
-    judul: 'Jadwal Dropping Air Bersih Dusun Krajan Pekan Ini',
+    slug: 'jadwal-dropping-air-bersih-dusun-ngoho',
+    judul: 'Jadwal Penyaluran Air Bersih Dusun Ngoho Pekan Ini',
     ringkasan:
-      'Pemerintah Desa Kemitir bersama BPBD menyalurkan air bersih ke Dusun Krajan pada Selasa dan Jumat pekan ini. Siapkan wadah bersih di titik kumpul.',
-    isi: `Menindaklanjuti laporan warga dengan status **Siaga** di Dusun Krajan Kemitir, Pemerintah Desa bersama BPBD Kabupaten Semarang menjadwalkan dropping air bersih.
+      'Pemerintah Desa Kemitir bersama BPBD menyalurkan air bersih ke Dusun Ngoho pada Selasa dan Jumat pekan ini. Siapkan wadah bersih di titik kumpul.',
+    isi: `Menindaklanjuti laporan warga dengan status **Siaga** di wilayah RT 01 hingga RT 04 Dusun Ngoho, Pemerintah Desa Kemitir bersama BPBD Kabupaten Semarang menjadwalkan penyaluran air bersih.
 
 ## Jadwal
-- **Selasa, 8 Desember 2026** pukul 08.00–11.00 WIB
-- **Jumat, 11 Desember 2026** pukul 08.00–11.00 WIB
+- **Selasa** pukul 08.00 s/d 11.00 WIB
+- **Jumat** pukul 08.00 s/d 11.00 WIB
 
 ## Titik kumpul
-- Halaman Balai Dusun Krajan
-- Pertigaan dekat mushola RT 02
+- Halaman Balai Dusun Ngoho
+- Pertigaan dekat mushola RT 03 RW 03 Dusun Ngoho
 
 ## Yang perlu disiapkan warga
 - Jeriken atau ember bersih bertutup, maksimal 4 wadah per KK
 - Antre sesuai urutan kedatangan; lansia dan ibu hamil didahulukan
 
-Bila sumur di rumah Anda mengering di luar jadwal ini, laporkan lewat menu **Lapor** di aplikasi Kemitir Tangguh agar masuk ke prioritas penyaluran berikutnya.`,
+Bila sumur di rumah Anda mengering di luar jadwal ini, laporkan langsung lewat tombol **Lapor Kekeringan** di WebGIS atau aplikasi warga agar masuk ke prioritas penyaluran berikutnya.`,
     kategori: 'pengumuman',
     status: 'terbit',
     pinned: true,

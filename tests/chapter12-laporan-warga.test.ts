@@ -386,4 +386,75 @@ describe('Chapter 12 — Riwayat status (FR-REP-03) & filter antrean admin (FR-R
     expect(body2.data.report.status).toBe('diverifikasi')
     expect(body2.data.report.severity).toBe('siaga')
   })
+
+  test('warga melapor langsung dari WebGIS publik + foto: kontak hanya terlihat admin & foto baru terbuka setelah diverifikasi', async () => {
+    const fakeJpeg = new Uint8Array(64)
+    fakeJpeg.set([0xff, 0xd8, 0xff, 0xe0])
+
+    const photoRes = await app.request('/api/v1/reports/public-photo-upload', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'image/jpeg' },
+      body: fakeJpeg,
+    })
+    expect(photoRes.status).toBe(200)
+    const { photoKey } = ((await photoRes.json()) as { data: { photoKey: string } }).data
+
+    // Foto yang belum diverifikasi tertutup untuk publik
+    expect((await app.request(`/api/v1/storage/${photoKey}`)).status).toBe(404)
+
+    const pubRes = await app.request('/api/v1/reports/public', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jenisKondisi: 'air_sumur_habis',
+        severity: 'siaga',
+        keterangan: 'Sumur gali warga RT 03 RW 03 kering sejak tiga hari lalu.',
+        kkTerdampak: 15,
+        lng: 110.291,
+        lat: -7.229,
+        pelaporNama: 'Pak Sutrisno',
+        pelaporKontak: '081234567890',
+        photoKey,
+      }),
+    })
+    expect(pubRes.status).toBe(201)
+    const reportId = ((await pubRes.json()) as { data: { report: { id: string } } }).data.report.id
+
+    // Masih tertutup bagi publik selama menunggu verifikasi
+    expect((await app.request(`/api/v1/storage/${photoKey}`)).status).toBe(404)
+
+    // Admin melihat nama & nomor kontak pelapor di antrean
+    const admin = await adminAuth()
+    const queueRes = await app.request('/api/v1/reports/queue', { headers: admin })
+    const queueItems = (
+      (await queueRes.json()) as {
+        data: {
+          items: {
+            id: string
+            reporter: { id: string | null; name: string; contact?: string } | null
+          }[]
+        }
+      }
+    ).data.items
+    const queued = queueItems.find((it) => it.id === reportId)
+    expect(queued?.reporter).toEqual({
+      id: null,
+      name: 'Pak Sutrisno',
+      contact: '081234567890',
+    })
+
+    // Setelah diverifikasi admin, laporan & foto tampil ke publik TANPA membocorkan nama/nomor WA pelapor
+    const verRes = await app.request(`/api/v1/reports/${reportId}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...admin },
+      body: JSON.stringify({ status: 'diverifikasi', catatan: 'Dicek bersama Kadus' }),
+    })
+    expect(verRes.status).toBe(200)
+
+    expect((await app.request(`/api/v1/storage/${photoKey}`)).status).toBe(200)
+    const publicListRaw = await (await app.request('/api/v1/reports')).text()
+    expect(publicListRaw).toContain(reportId)
+    expect(publicListRaw).not.toContain('Sutrisno')
+    expect(publicListRaw).not.toContain('081234567890')
+  })
 })

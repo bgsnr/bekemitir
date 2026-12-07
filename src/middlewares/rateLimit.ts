@@ -15,8 +15,9 @@ interface RateBucket {
   resetAt: number
 }
 
+// shortcut: bucket rate-limit di memori 1 proses (1 VPS); pindah ke Redis bila API dijalankan multi-instance
 const rateBuckets = new BoundedLruCache<RateBucket>({
-  maxEntries: 10_000, // Maksimal 10.000 IP/bucket aktif di memori -> kebal DoS IP flooding
+  maxEntries: 10_000,
 })
 
 export function clearRateLimitBucketsForTests(): void {

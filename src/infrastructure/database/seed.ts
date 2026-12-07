@@ -165,8 +165,17 @@ export async function seedDatabase(): Promise<void> {
     await tx.unsafe(
       `INSERT INTO users (id, username, email, password_hash, name, role)
        VALUES ($1, $2, $3, $4, $5, 'admin')
-       ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, username = EXCLUDED.username`,
-      [SEED_IDS.adminUserId, SEED_ADMIN.username, 'admin@kemitir.id', adminHash, 'Admin GIS Kemitir']
+       ON CONFLICT (email) DO UPDATE SET
+         password_hash = CASE WHEN $6::boolean THEN users.password_hash ELSE EXCLUDED.password_hash END,
+         username = EXCLUDED.username`,
+      [
+        SEED_IDS.adminUserId,
+        SEED_ADMIN.username,
+        'admin@kemitir.id',
+        adminHash,
+        'Admin GIS Kemitir',
+        Bun.env.NODE_ENV === 'production',
+      ]
     )
     // Dusun warga contoh diisi setelah admin_units dibuat (lihat bawah)
     await tx.unsafe(

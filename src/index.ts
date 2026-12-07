@@ -49,7 +49,9 @@ const uploadBodyLimit = bodySizeLimit(10 * 1_048_576)
 app.use('/api/v1/*', async (c, next) => {
   if (
     c.req.path === '/api/v1/layers/import-geojson' ||
-    c.req.path === '/api/v1/reports/photo-upload'
+    c.req.path === '/api/v1/reports/photo-upload' ||
+    c.req.path === '/api/v1/reports/public-photo-upload' ||
+    c.req.path === '/api/v1/articles/cover-upload'
   ) {
     return uploadBodyLimit(c, next)
   }

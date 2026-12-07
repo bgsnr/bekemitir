@@ -1,0 +1,27 @@
+# Menjalankan seluruh sistem 1-VPS satu pintu (WebGIS Nginx + Backend API + PostGIS + RustFS).
+# Pastikan repo `bekemitir` dan `webgiskemitir` berada berdampingan di folder yang sama di VPS:
+#   /opt/kemitir/bekemitir
+#   /opt/kemitir/webgiskemitir
+# Jalankan dari dalam folder `bekemitir`:
+#   docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --build
+
+services:
+  db:
+    ports: !override
+      - "127.0.0.1:5432:5432"
+
+  api:
+    ports: !override
+      - "127.0.0.1:3000:3000"
+
+  web:
+    build:
+      context: ../webgiskemitir
+      dockerfile: Dockerfile
+    container_name: webgiskemitir-nginx
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_HTTP_PORT:-80}:80"

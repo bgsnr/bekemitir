@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
+import { adminAuth } from './helpers/auth'
 import { execTestSql, resetTestDatabase } from './helpers/db'
 import { SEED_IDS, seedDatabase } from '../src/infrastructure/database/seed'
 import { app } from '../src/index'
@@ -82,5 +83,19 @@ describe('Chapter 14 — Artikel, edukasi & pengumuman (FR-EDU-01/04)', () => {
     expect(((await draft.json()) as { error: { code: string } }).error.code).toBe('ARTICLE_NOT_FOUND')
     expect((await app.request('/api/v1/articles/tidak-ada')).status).toBe(404)
     expect((await app.request('/api/v1/articles/Slug_Rusak!')).status).toBe(400)
+  })
+
+  test('admin dapat mengunggah sampul artikel berukuran > 1 MB (hingga 10 MB) tanpa ditolak 413', async () => {
+    const bigJpeg = new Uint8Array(1_500_000)
+    bigJpeg.set([0xff, 0xd8, 0xff, 0xe0])
+    const res = await app.request('/api/v1/articles/cover-upload', {
+      method: 'PUT',
+      headers: { ...(await adminAuth()), 'Content-Type': 'image/jpeg' },
+      body: bigJpeg,
+    })
+    expect(res.status).toBe(200)
+    const json = (await res.json()) as { data: { coverKey: string; uploadedBytes: number } }
+    expect(json.data.uploadedBytes).toBe(1_500_000)
+    expect(json.data.coverKey).toStartWith('photos/articles/')
   })
 })

@@ -2526,6 +2526,109 @@
         }
       }
     },
+    "/api/v1/reports/public": {
+      "post": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "Kirim laporan kekeringan langsung dari WebGIS publik tanpa wajib login aplikasi Android",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "jenisKondisi",
+                  "severity",
+                  "keterangan",
+                  "lng",
+                  "lat"
+                ],
+                "properties": {
+                  "jenisKondisi": {
+                    "type": "string"
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "normal",
+                      "waspada",
+                      "siaga",
+                      "awas"
+                    ]
+                  },
+                  "keterangan": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 2000
+                  },
+                  "kkTerdampak": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "lng": {
+                    "type": "number"
+                  },
+                  "lat": {
+                    "type": "number"
+                  },
+                  "pelaporNama": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "pelaporKontak": {
+                    "type": "string",
+                    "maxLength": 24
+                  },
+                  "photoKey": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Laporan masuk antrean verifikasi admin"
+          },
+          "400": {
+            "description": "VALIDATION_ERROR"
+          },
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED"
+          }
+        }
+      }
+    },
+    "/api/v1/reports/public-photo-upload": {
+      "put": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "Unggah foto bukti laporan WebGIS publik (JPEG/PNG/WebP maks 10 MB, tertutup sampai diverifikasi)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/jpeg": {},
+            "image/png": {},
+            "image/webp": {}
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "data.photoKey untuk disertakan pada POST /reports/public"
+          },
+          "400": {
+            "description": "Ukuran atau magic bytes gambar tidak valid"
+          },
+          "413": {
+            "description": "Lebih dari 10 MB"
+          }
+        }
+      }
+    },
     "/api/v1/admin-units": {
       "get": {
         "tags": [

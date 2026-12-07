@@ -73,7 +73,7 @@ export interface ReportDetail extends PublicReport {
   /** Dusun/wilayah tempat laporan (diisi otomatis dari lokasi); null bila di luar wilayah terdata. */
   dusun: { id: string; kode: string; nama: string } | null
   /** Hanya diisi untuk admin. */
-  reporter: { id: string; name: string } | null
+  reporter: { id: string | null; name: string; contact?: string } | null
 }
 
 export interface ReportListFilter {

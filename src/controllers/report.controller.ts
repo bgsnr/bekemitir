@@ -4,6 +4,10 @@ import { createFactory } from 'hono/factory'
 import type { ReportListFilter } from '../entities/report'
 import { getRlsFromContext } from '../middlewares/auth'
 import { createPhotoUpload } from '../usecases/report/createPhotoUpload'
+import {
+  createPublicWebReport,
+  uploadPublicWebReportPhoto,
+} from '../usecases/report/createPublicWebReport'
 import { listMyReports, listPublicReports, listReportQueue } from '../usecases/report/listReports'
 import { savePhoto } from '../usecases/report/savePhoto'
 import { screenSyncItems } from '../usecases/report/screenSyncItems'
@@ -17,6 +21,7 @@ import {
   listQueueQuerySchema,
   listReportsQuerySchema,
   photoPresignSchema,
+  publicWebReportSchema,
   syncEnvelopeSchema,
   updateStatusSchema,
 } from '../validators/report.validator'
@@ -180,3 +185,26 @@ export const putPhoto = factory.createHandlers(async (c) => {
   }
   return ok(c, { uploadedBytes: result.uploadedBytes, key: result.key })
 })
+
+/** PUT /reports/public-photo-upload — unggah foto bukti laporan warga langsung dari WebGIS. */
+export const putPublicWebPhoto = factory.createHandlers(async (c) => {
+  const result = await uploadPublicWebReportPhoto(
+    async () => new Uint8Array(await c.req.arrayBuffer())
+  )
+  if (result.status === 'invalid_size') {
+    return fail(c, 'INVALID_IMAGE_SIZE', 'Ukuran foto maksimal 10 MB.', 400)
+  }
+  if (result.status === 'invalid_magic_bytes') {
+    return fail(c, 'INVALID_IMAGE_MAGIC_BYTES', 'Foto wajib berformat JPEG, PNG, atau WebP asli.', 400)
+  }
+  return ok(c, { photoKey: result.photoKey, uploadedBytes: result.uploadedBytes })
+})
+
+/** POST /reports/public — kirim laporan kekeringan langsung dari WebGIS tanpa wajib login aplikasi. */
+export const postPublicWebReport = factory.createHandlers(
+  zValidator('json', publicWebReportSchema, zodErrorHook),
+  async (c) => {
+    const created = await createPublicWebReport(c.req.valid('json'), getRlsFromContext(c))
+    return ok(c, { report: created }, undefined, 201)
+  }
+)

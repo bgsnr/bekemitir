@@ -31,6 +31,9 @@ interface ReportRow {
   dusun_nama?: string | null
   reporter_id?: string | null
   reporter_name?: string | null
+  pelapor_nama?: string | null
+  pelapor_kontak?: string | null
+  include_reporter?: boolean
 }
 
 const iso = (v: string | Date) => (v instanceof Date ? v.toISOString() : String(v))
@@ -51,6 +54,21 @@ function mapPublic(row: ReportRow): PublicReport {
 }
 
 function mapDetail(row: ReportRow): ReportDetail {
+  let reporter: ReportDetail['reporter'] = null
+  if (row.reporter_id) {
+    reporter = {
+      id: row.reporter_id,
+      name: row.reporter_name ?? '',
+      ...(row.pelapor_kontak ? { contact: row.pelapor_kontak } : {}),
+    }
+  } else if (row.include_reporter) {
+    reporter = {
+      id: null,
+      name: row.pelapor_nama?.trim() || 'Warga Desa (WebGIS)',
+      ...(row.pelapor_kontak ? { contact: row.pelapor_kontak } : {}),
+    }
+  }
+
   return {
     ...mapPublic(row),
     clientId: row.client_id,
@@ -61,7 +79,7 @@ function mapDetail(row: ReportRow): ReportDetail {
     dusun: row.dusun_id
       ? { id: row.dusun_id, kode: row.dusun_kode ?? '', nama: row.dusun_nama ?? '' }
       : null,
-    reporter: row.reporter_id ? { id: row.reporter_id, name: row.reporter_name ?? '' } : null,
+    reporter,
   }
 }
 
@@ -151,7 +169,11 @@ export async function findReportDetails(
             r.observed_at, r.created_at, r.updated_at,
             ST_X(r.geom) AS lng, ST_Y(r.geom) AS lat, ${PHOTO_KEYS_SQL}, ${LAST_NOTE_SQL},
             ${HISTORY_SQL}, au.id AS dusun_id, au.kode AS dusun_kode, au.nama AS dusun_nama
-            ${params.includeReporter ? ', u.id AS reporter_id, u.name AS reporter_name' : ''}
+            ${
+              params.includeReporter
+                ? ', true AS include_reporter, u.id AS reporter_id, u.name AS reporter_name, r.pelapor_nama, r.pelapor_kontak'
+                : ''
+            }
      FROM drought_reports r
      LEFT JOIN admin_units au ON au.id = r.admin_unit_id
      ${params.includeReporter ? 'LEFT JOIN users u ON u.id = r.user_id' : ''}

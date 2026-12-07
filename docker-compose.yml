@@ -71,11 +71,11 @@ services:
       S3_ENDPOINT: http://rustfs:9000
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-rustfsadmin}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-rustfsadmin}
-    # Migrasi database lalu pastikan bucket storage ada
+    # Migrasi database, siapkan bucket storage, dan muat data GIS awal Desa Kemitir bila AUTO_SEED_KEMITIR=true
     command:
       - "sh"
       - "-c"
-      - "bun run src/infrastructure/database/migrate.ts && bun run src/infrastructure/storage/storageCli.ts init"
+      - "bun run src/infrastructure/database/migrate.ts && bun run src/infrastructure/storage/storageCli.ts init && if [ \"${AUTO_SEED_KEMITIR:-true}\" = \"true\" ]; then bun run seed && bun run seed:gis && bun run seed:articles; fi"
 
   api:
     build:
@@ -100,6 +100,7 @@ services:
       S3_ENDPOINT: http://rustfs:9000
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-rustfsadmin}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-rustfsadmin}
+      TRUST_PROXY: ${TRUST_PROXY:-true}
       PORT: 3000
     ports:
       - "3000:3000"

@@ -97,6 +97,7 @@ const CURATED_GIS_LAYERS: readonly CuratedGisSpec[] = [
 function resolveGisDirectory(): string {
   const candidates = [
     process.env.KEMITIR_GIS_DIR,
+    resolve(import.meta.dir, '../../../GIS'),
     resolve(import.meta.dir, '../../../../../GIS'),
     resolve(process.cwd(), 'GIS'),
     resolve(process.cwd(), '../../GIS'),

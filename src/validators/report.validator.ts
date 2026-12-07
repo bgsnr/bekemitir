@@ -52,6 +52,29 @@ export const photoPresignSchema = z.object({
   sizeBytes: z.number().int().min(100).max(10 * 1024 * 1024),
 })
 
+/** Laporan warga langsung dari WebGIS publik tanpa wajib login aplikasi Android. */
+export const publicWebReportSchema = z
+  .object({
+    jenisKondisi: z.enum(JENIS_KONDISI),
+    severity: severitySchema,
+    keterangan: z.string().trim().min(5, 'Keterangan kondisi minimal 5 karakter.').max(2000),
+    kkTerdampak: z.number().int().min(0).max(10_000).optional(),
+    lng: z.number().min(95).max(142),
+    lat: z.number().min(-11.5).max(6.5),
+    pelaporNama: z.string().trim().max(80).optional(),
+    pelaporKontak: z
+      .string()
+      .trim()
+      .max(24)
+      .regex(/^[0-9+\s()-]{0,24}$/, 'Nomor kontak hanya boleh berisi angka.')
+      .optional(),
+    photoKey: z
+      .string()
+      .regex(/^photos\/web\/[a-f0-9-]+\.(jpg|png|webp)$/i, 'Key foto laporan web tidak valid.')
+      .optional(),
+  })
+  .strict()
+
 export const updateStatusSchema = z
   .object({
     status: z.enum(['diverifikasi', 'ditindaklanjuti', 'selesai', 'ditolak']).optional(),
