@@ -24,6 +24,8 @@ const envSchema = z.object({
     .string()
     .min(32, 'JWT_SECRET wajib minimal 32 karakter untuk keamanan HMAC-SHA256')
     .default('dev_only_secret_key_minimum_32_chars_long_kemitir'),
+  // Kata sandi awal akun admin saat `bun run seed` di production (wajib di sana; lihat seed.ts)
+  SEED_ADMIN_PASSWORD: z.string().optional(),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(86400).default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
   REFRESH_GRACE_WINDOW_SECONDS: z.coerce.number().int().min(0).max(60).default(15),
@@ -64,6 +66,25 @@ function parseDefaultCenter(rawCenter: string): [number, number] {
   return [parts[0], parts[1]]
 }
 
+// Nilai contoh di .env.example & docker-compose.yml: sudah publik di GitHub, jadi ditolak di production
+const PUBLIC_DEFAULT_SECRETS: ReadonlySet<string> = new Set([
+  'secretpassword',
+  'kemitir_app_dev',
+  'kemitir_app_test',
+  'rustfsadmin',
+  'ganti_access_key',
+  'ganti_secret_key_minimal_8_karakter',
+])
+
+function passwordFromDbUrl(url: string | undefined): string | null {
+  if (!url) return null
+  try {
+    return decodeURIComponent(new URL(url).password)
+  } catch {
+    return null
+  }
+}
+
 export function parseConfig(envInput: Record<string, string | undefined> = Bun.env) {
   const parsed = envSchema.safeParse(envInput)
   if (!parsed.success) {
@@ -74,8 +95,22 @@ export function parseConfig(envInput: Record<string, string | undefined> = Bun.e
   const raw = parsed.data
 
   if (raw.NODE_ENV === 'production') {
-    if (raw.JWT_SECRET.startsWith('dev_only_')) {
+    if (raw.JWT_SECRET.startsWith('dev_only_') || raw.JWT_SECRET.startsWith('ganti_')) {
       throw new Error('Dilarang menggunakan default JWT_SECRET pada mode production!')
+    }
+    const dbPasswords = [raw.DATABASE_URL, raw.MIGRATION_DATABASE_URL].map(passwordFromDbUrl)
+    if (dbPasswords.some((p) => p !== null && PUBLIC_DEFAULT_SECRETS.has(p))) {
+      throw new Error(
+        'Dilarang memakai kata sandi database contoh (publik di repo) pada mode production! Ganti DATABASE_URL / MIGRATION_DATABASE_URL / POSTGRES_PASSWORD.'
+      )
+    }
+    if (
+      raw.S3_ENDPOINT &&
+      [raw.S3_ACCESS_KEY_ID, raw.S3_SECRET_ACCESS_KEY].some((v) => v && PUBLIC_DEFAULT_SECRETS.has(v))
+    ) {
+      throw new Error(
+        'Dilarang memakai kunci S3/RustFS contoh (publik di repo) pada mode production! Ganti S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY.'
+      )
     }
   }
 

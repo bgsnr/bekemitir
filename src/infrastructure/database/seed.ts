@@ -1,3 +1,4 @@
+import { config } from '../../config/env'
 import { hashPassword } from '../../utils/crypto'
 import type { GeoJsonGeometry } from '../../utils/geojson'
 import { getOwnerPool } from './client'
@@ -19,7 +20,10 @@ export const SEED_WARGA = Object.freeze({
   password: 'WargaKemitir2026!',
 })
 
-/** Admin seed: login web dengan username + kata sandi. */
+/**
+ * Admin seed: login web dengan username + kata sandi. Kata sandi ini publik (repo GitHub), jadi hanya
+ * untuk development/test; production memakai SEED_ADMIN_PASSWORD (lihat resolveSeedPasswords).
+ */
 export const SEED_ADMIN = Object.freeze({
   username: 'admin',
   password: 'AdminKemitir2026!',
@@ -149,10 +153,29 @@ const SAMPLE_REPORTS = [
  * Mengisi database dengan data awal Desa Kemitir secara idempoten.
  * Dapat dipanggil berulang kali tanpa menduplikasi baris.
  */
+/**
+ * Kata sandi akun seed. Nilai contoh di atas sudah publik (repo GitHub), jadi di production admin wajib
+ * dari SEED_ADMIN_PASSWORD dan warga contoh diberi kata sandi acak (akunnya tetap ada sebagai pemilik
+ * laporan contoh, tapi tidak bisa dipakai login).
+ */
+export function resolveSeedPasswords(
+  nodeEnv: string,
+  seedAdminPassword: string | undefined
+): { admin: string; warga: string } {
+  if (nodeEnv !== 'production') return { admin: SEED_ADMIN.password, warga: SEED_WARGA.password }
+  if (!seedAdminPassword || seedAdminPassword.length < 12 || seedAdminPassword === SEED_ADMIN.password) {
+    throw new Error(
+      'SEED_ADMIN_PASSWORD wajib diisi di .env server (minimal 12 karakter, bukan kata sandi contoh) sebelum seed di production.'
+    )
+  }
+  return { admin: seedAdminPassword, warga: `${crypto.randomUUID()}${crypto.randomUUID()}` }
+}
+
 export async function seedDatabase(): Promise<void> {
+  const passwords = resolveSeedPasswords(config.NODE_ENV, config.SEED_ADMIN_PASSWORD)
   await runMigrations()
 
-  const adminHash = await hashPassword(SEED_ADMIN.password)
+  const adminHash = await hashPassword(passwords.admin)
 
   // Seed memakai akun pemilik (alat tim teknis, bukan jalur request API)
   const pool = getOwnerPool()
@@ -174,7 +197,7 @@ export async function seedDatabase(): Promise<void> {
         'admin@kemitir.id',
         adminHash,
         'Admin GIS Kemitir',
-        Bun.env.NODE_ENV === 'production',
+        config.NODE_ENV === 'production',
       ]
     )
     // Dusun warga contoh diisi setelah admin_units dibuat (lihat bawah)
@@ -187,7 +210,7 @@ export async function seedDatabase(): Promise<void> {
         SEED_WARGA.email,
         SEED_WARGA.googleSub,
         SEED_WARGA.phone,
-        await hashPassword(SEED_WARGA.password),
+        await hashPassword(passwords.warga),
         SEED_WARGA.name,
       ]
     )

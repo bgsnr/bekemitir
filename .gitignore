@@ -25,6 +25,9 @@ build/
 # runtime data (uploads, backup lokal)
 /data/
 /uploads/
+*.dump
+*.pem
+*.key
 
 # editor & OS
 .vscode/*

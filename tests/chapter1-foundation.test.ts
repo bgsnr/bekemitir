@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { Hono } from 'hono'
 import { parseConfig } from '../src/config/env'
+import {
+  resolveSeedPasswords,
+  SEED_ADMIN,
+  SEED_WARGA,
+} from '../src/infrastructure/database/seed'
 import { BoundedLruCache } from '../src/utils/lruCache'
 import {
   generateRefreshTokenPair,
@@ -35,6 +40,52 @@ describe('Chapter 1 — Config & O(1) CORS Set', () => {
         DATABASE_URL: 'postgres://kemitir:secretpassword@localhost:5432/bekemitir',
       })
     ).toThrow('JWT_SECRET')
+  })
+
+  test('menolak startup production jika kata sandi DB, kunci S3, atau JWT_SECRET masih nilai contoh publik', () => {
+    const prod = {
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgres://kemitir_app:Rahasia-Server-9x7@db:5432/bekemitir',
+      MIGRATION_DATABASE_URL: 'postgres://kemitir:Pemilik-Server-4k2@db:5432/bekemitir',
+      JWT_SECRET: 'jwt_server_produksi_acak_panjang_sekali_123456',
+      S3_ENDPOINT: 'http://rustfs:9000',
+      S3_ACCESS_KEY_ID: 'kunci-akses-server',
+      S3_SECRET_ACCESS_KEY: 'kunci-rahasia-server-panjang',
+    }
+    expect(() => parseConfig(prod)).not.toThrow()
+
+    expect(() =>
+      parseConfig({ ...prod, DATABASE_URL: 'postgres://kemitir_app:kemitir_app_dev@db:5432/bekemitir' })
+    ).toThrow('kata sandi database contoh')
+    expect(() =>
+      parseConfig({ ...prod, MIGRATION_DATABASE_URL: 'postgres://kemitir:secretpassword@db:5432/bekemitir' })
+    ).toThrow('kata sandi database contoh')
+    expect(() => parseConfig({ ...prod, S3_SECRET_ACCESS_KEY: 'rustfsadmin' })).toThrow('kunci S3')
+    expect(() =>
+      parseConfig({ ...prod, JWT_SECRET: 'ganti_dengan_minimal_32_karakter_acak' })
+    ).toThrow('JWT_SECRET')
+
+    // Development tetap boleh memakai nilai contoh
+    expect(() =>
+      parseConfig({ ...prod, NODE_ENV: 'development', S3_SECRET_ACCESS_KEY: 'rustfsadmin' })
+    ).not.toThrow()
+  })
+
+  test('seed production: admin wajib dari SEED_ADMIN_PASSWORD, warga contoh dapat kata sandi acak', () => {
+    expect(resolveSeedPasswords('development', undefined)).toEqual({
+      admin: SEED_ADMIN.password,
+      warga: SEED_WARGA.password,
+    })
+
+    expect(() => resolveSeedPasswords('production', undefined)).toThrow('SEED_ADMIN_PASSWORD')
+    expect(() => resolveSeedPasswords('production', 'pendek')).toThrow('SEED_ADMIN_PASSWORD')
+    expect(() => resolveSeedPasswords('production', SEED_ADMIN.password)).toThrow('SEED_ADMIN_PASSWORD')
+
+    const first = resolveSeedPasswords('production', 'Admin-Server-Kemitir-2026')
+    const second = resolveSeedPasswords('production', 'Admin-Server-Kemitir-2026')
+    expect(first.admin).toBe('Admin-Server-Kemitir-2026')
+    expect(first.warga).not.toBe(SEED_WARGA.password)
+    expect(first.warga).not.toBe(second.warga)
   })
 
   test('menolak startup tanpa DATABASE_URL PostgreSQL yang valid', () => {
