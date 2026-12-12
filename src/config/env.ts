@@ -16,10 +16,10 @@ const envSchema = z.object({
   // Database terpisah khusus `bun test`; nama database wajib berakhiran _test
   TEST_DATABASE_URL: z
     .string()
-    .default('postgres://kemitir_app_test:kemitir_app_test@localhost:5432/bekemitir_test'),
+    .default('postgres://kemitir_app_test:kemitir_app_test@localhost:5433/bekemitir_test'),
   TEST_MIGRATION_DATABASE_URL: z
     .string()
-    .default('postgres://kemitir:secretpassword@localhost:5432/bekemitir_test'),
+    .default('postgres://kemitir:secretpassword@localhost:5433/bekemitir_test'),
   JWT_SECRET: z
     .string()
     .min(32, 'JWT_SECRET wajib minimal 32 karakter untuk keamanan HMAC-SHA256')
