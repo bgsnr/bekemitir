@@ -79,7 +79,6 @@ describe('Chapter 4 — POST /layers/import-geojson', () => {
 
     const layer = await getLayerBySlug('mata-air-kemitir')
     expect(layer).not.toBeNull()
-    expect(layer!.layerType).toBe('vector_mvt')
     expect(layer!.geometryType).toBe('Point')
     expect(layer!.featureCount).toBe(2) // fitur tanpa geometri dilewati
     expect(layer!.bbox).toEqual([110.292, -7.231, 110.305, -7.226])

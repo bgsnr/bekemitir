@@ -1,4 +1,4 @@
--- spatial_layers — katalog layer vektor MVT & raster PMTiles (SRS Bagian 3).
+-- spatial_layers — katalog layer vektor MVT (SRS Bagian 3).
 -- max_zoom default 14: Mapbox GL melakukan overzoom tajam di klien (AGENTS.md).
 
 CREATE TABLE spatial_layers (
@@ -11,9 +11,7 @@ CREATE TABLE spatial_layers (
   display_order INTEGER NOT NULL DEFAULT 0,
   default_opacity NUMERIC(3, 2) NOT NULL DEFAULT 0.80 CHECK (default_opacity BETWEEN 0 AND 1),
   metadata JSONB NOT NULL DEFAULT '{}'::jsonb,  -- sumber, tahun, metode, skala (NFR-DATA-01)
-  layer_type TEXT NOT NULL CHECK (layer_type IN ('vector_mvt', 'raster_pmtiles')),
-  geometry_type TEXT NOT NULL CHECK (geometry_type IN ('Point', 'LineString', 'Polygon', 'MultiPolygon', 'Geometry', 'Raster')),
-  pmtiles_key TEXT,  -- key arsip .pmtiles di storage (layer raster)
+  geometry_type TEXT NOT NULL CHECK (geometry_type IN ('Point', 'LineString', 'Polygon', 'MultiPolygon', 'Geometry')),
   min_zoom INTEGER NOT NULL DEFAULT 0 CHECK (min_zoom BETWEEN 0 AND 22),
   max_zoom INTEGER NOT NULL DEFAULT 14 CHECK (max_zoom BETWEEN 0 AND 22),
   bbox JSONB NOT NULL DEFAULT '[110.28, -7.24, 110.32, -7.20]'::jsonb,

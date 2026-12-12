@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { isSafePmTilesKey } from '../infrastructure/pmtiles/pmtilesReader'
 import { LAYER_GROUP_CODES } from './common.validator'
 
 export const updateLayerSchema = z
@@ -33,7 +32,7 @@ export const updateLayerSchema = z
   })
   .strict()
 
-/** Slug yang bertabrakan dengan rute sistem, layer dinamis `laporan`, atau layer khusus raster. */
+/** Slug yang bertabrakan dengan rute sistem atau layer dinamis `laporan`. */
 const RESERVED_LAYER_SLUGS = new Set([
   'laporan',
   'reports',
@@ -49,10 +48,7 @@ const RESERVED_LAYER_SLUGS = new Set([
   'admin',
   'system',
   'map-config',
-  'register-pmtiles',
   'import-geojson',
-  '__terrain',
-  '__orthophoto',
 ])
 
 const layerSlugSchema = z
@@ -116,43 +112,3 @@ export const importGeoJsonSchema = z.object({
       .max(MAX_GEOJSON_FEATURES, `Maksimal ${MAX_GEOJSON_FEATURES} fitur per file.`),
   }),
 })
-
-export const registerPmTilesSchema = z
-  .object({
-    slug: layerSlugSchema,
-    name: z.string().min(2).max(120),
-    description: z.string().max(1000).optional(),
-    pmtilesKey: z
-      .string()
-      .min(10)
-      .max(255)
-      .refine(
-        (v) => isSafePmTilesKey(v),
-        'pmtilesKey harus berawalan "pmtiles/" (atau https://) dan berakhiran .pmtiles tanpa path traversal.'
-      ),
-    groupCode: z.enum(LAYER_GROUP_CODES).optional(),
-    layerCode: z
-      .string()
-      .max(16)
-      .regex(/^L-\d{2}$/, 'layerCode harus berformat L-01 s.d. L-99.')
-      .optional(),
-    displayOrder: z.number().int().min(0).max(1000).optional(),
-    defaultOpacity: z.number().min(0).max(1).optional(),
-    minZoom: z.number().int().min(0).max(22).optional(),
-    maxZoom: z.number().int().min(0).max(22).optional(),
-    bbox: z
-      .tuple([
-        z.number().min(-180).max(180),
-        z.number().min(-90).max(90),
-        z.number().min(-180).max(180),
-        z.number().min(-90).max(90),
-      ])
-      .optional(),
-    tileFormat: z.enum(['webp', 'png', 'jpg']).optional(),
-    metadata: z
-      .record(z.string(), z.unknown())
-      .refine((val) => JSON.stringify(val).length <= 16_384, 'Ukuran metadata maksimal 16 KB.')
-      .optional(),
-    isPublic: z.boolean().optional(),
-  })
-  .strict()

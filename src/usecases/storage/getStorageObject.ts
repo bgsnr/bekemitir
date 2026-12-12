@@ -22,8 +22,8 @@ async function canViewPhoto(key: string, rls: RlsContext): Promise<boolean> {
 }
 
 /**
- * File dari storage (RustFS atau folder lokal): hanya folder pmtiles/ (publik) dan photos/
- * (sesuai hak akses di atas), tanpa path traversal. Mendukung HTTP Range untuk pembaca PMTiles.
+ * File dari storage (RustFS atau folder lokal): hanya folder photos/ (sesuai hak akses di atas),
+ * tanpa path traversal. Mendukung HTTP Range.
  * Foto yang tidak boleh dilihat dijawab not_found agar keberadaannya tidak terungkap.
  */
 export async function getStorageObject(
@@ -31,15 +31,11 @@ export async function getStorageObject(
   rls: RlsContext,
   range?: ByteRange
 ): Promise<StorageObjectResult> {
-  if (
-    !relKey ||
-    relKey.includes('..') ||
-    (!relKey.startsWith('pmtiles/') && !relKey.startsWith('photos/'))
-  ) {
+  if (!relKey || relKey.includes('..') || !relKey.startsWith('photos/')) {
     return { status: 'forbidden' }
   }
 
-  if (relKey.startsWith('photos/') && !(await canViewPhoto(relKey, rls))) {
+  if (!(await canViewPhoto(relKey, rls))) {
     return { status: 'not_found' }
   }
 

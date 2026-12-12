@@ -39,21 +39,13 @@ const envSchema = z.object({
   S3_SECRET_ACCESS_KEY: z.string().optional(),
   S3_BUCKET: z.string().min(3).default('kemitir-gis'),
   S3_REGION: z.string().default('us-east-1'),
-  // URL publik prefix file storage untuk klien (dilayani backend lewat GET /api/v1/storage/*)
-  STORAGE_PUBLIC_URL: z.string().default('http://localhost:3000/api/v1/storage'),
   LOCAL_UPLOAD_DIR: z.string().default('./uploads'),
   MAP_DEFAULT_CENTER: z.string().default('110.281,-7.225'),
   MAP_DEFAULT_ZOOM: z.coerce.number().min(0).max(22).default(14),
   MAP_DEFAULT_PITCH: z.coerce.number().min(0).max(85).default(45),
   MAP_DEFAULT_BEARING: z.coerce.number().min(-180).max(360).default(0),
-  MAP_TERRAIN_MODE: z.enum(['external_dem', 'pmtiles_dtm', 'off']).default('external_dem'),
-  MAP_TERRAIN_URL: z
-    .string()
-    .min(1)
-    .default('mapbox://mapbox.mapbox-terrain-dem-v1'),
-  MAP_TERRAIN_ENCODING: z.enum(['terrarium', 'mapbox']).default('mapbox'),
+  MAP_TERRAIN_MODE: z.enum(['external_dem', 'off']).default('external_dem'),
   MAP_TERRAIN_EXAGGERATION: z.coerce.number().min(0.5).max(3.0).default(1.4),
-  MAP_ORTHOPHOTO_PMTILES_KEY: z.string().optional(),
 })
 
 function parseDefaultCenter(rawCenter: string): [number, number] {

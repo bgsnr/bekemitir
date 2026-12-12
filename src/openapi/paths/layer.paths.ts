@@ -3,7 +3,7 @@ export const layerPaths = {
   '/api/v1/layers': {
     get: {
       tags: ['Layers'],
-      summary: 'Daftar seluruh layer spasial (Vector MVT & Raster PMTiles)',
+      summary: 'Daftar seluruh layer spasial (Vector MVT)',
       responses: {
         '200': {
           description: 'Katalog layer spasial',
@@ -136,40 +136,6 @@ export const layerPaths = {
         '400': { description: 'VALIDATION_ERROR atau INVALID_GEOMETRY' },
         '403': { description: 'Hanya Admin' },
         '413': { description: 'File lebih dari 10 MB' },
-      },
-    },
-  },
-  '/api/v1/layers/register-pmtiles': {
-    post: {
-      tags: ['Layers'],
-      summary: 'Daftarkan atau perbarui layer raster PMTiles Geodesi Opsi B (Khusus Admin)',
-      security: [{ bearerAuth: [] }, { cookieAuth: [] }],
-      requestBody: {
-        required: true,
-        content: {
-          'application/json': {
-            schema: {
-              type: 'object',
-              required: ['slug', 'name', 'pmtilesKey'],
-              properties: {
-                slug: { type: 'string', example: 'orthofoto-rgb-kemitir' },
-                name: { type: 'string', example: 'Orthofoto Drone Desa Kemitir (RGB)' },
-                pmtilesKey: { type: 'string', example: 'pmtiles/orthofoto-rgb-kemitir.pmtiles' },
-                groupCode: { type: 'string', example: 'peta_dasar' },
-                layerCode: { type: 'string', example: 'L-06' },
-                defaultOpacity: { type: 'number', example: 1.0 },
-                minZoom: { type: 'integer', example: 12 },
-                maxZoom: { type: 'integer', example: 18 },
-                tileFormat: { type: 'string', enum: ['webp', 'png', 'jpg'] },
-              },
-            },
-          },
-        },
-      },
-      responses: {
-        '201': { description: 'Layer raster PMTiles berhasil didaftarkan' },
-        '400': { description: 'Validasi gagal / path traversal ditolak' },
-        '403': { description: 'Hanya Admin' },
       },
     },
   },

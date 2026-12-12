@@ -18,8 +18,7 @@ function parseRangeHeader(header: string | undefined): ByteRange | undefined {
 }
 
 /**
- * GET /storage/* — file PMTiles & foto dari storage (RustFS atau folder lokal),
- * mendukung HTTP Range agar pembaca PMTiles hanya mengambil potongan yang dibutuhkan.
+ * GET /storage/* — foto dari storage (RustFS atau folder lokal), mendukung HTTP Range.
  */
 export const getObject = factory.createHandlers(async (c) => {
   const relKey = c.req.path.replace(/^\/api\/v1\/storage\//, '')
@@ -39,10 +38,8 @@ export const getObject = factory.createHandlers(async (c) => {
   const { body, totalSize, range } = result.object
   const headers: Record<string, string> = {
     'Accept-Ranges': 'bytes',
-    // Foto: hak lihat bergantung pada siapa yang meminta & status laporannya → jangan di-cache bersama
-    'Cache-Control': relKey.startsWith('photos/')
-      ? 'private, max-age=300'
-      : 'public, max-age=31536000, immutable',
+    // Hak lihat foto bergantung pada siapa yang meminta & status laporannya → jangan di-cache bersama
+    'Cache-Control': 'private, max-age=300',
     'Content-Type': contentTypeForKey(relKey),
   }
 

@@ -194,9 +194,9 @@ export async function seedDatabase(): Promise<void> {
 
     await tx.unsafe(
       `INSERT INTO spatial_layers (
-         id, slug, name, description, layer_type, geometry_type,
+         id, slug, name, description, geometry_type,
          min_zoom, max_zoom, bbox, style_config, is_public, feature_count
-       ) VALUES ($1, $2, $3, $4, 'vector_mvt', 'Polygon', 0, 14, $5::text::jsonb, $6::text::jsonb, true, $7)
+       ) VALUES ($1, $2, $3, $4, 'Polygon', 0, 14, $5::text::jsonb, $6::text::jsonb, true, $7)
        ON CONFLICT (slug) DO UPDATE SET
          feature_count = EXCLUDED.feature_count,
          max_zoom = EXCLUDED.max_zoom,

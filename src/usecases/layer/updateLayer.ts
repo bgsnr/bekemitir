@@ -1,6 +1,5 @@
 import type { RlsContext } from '../../entities/auth'
 import type { SpatialLayerRecord, UpdateLayerPatch } from '../../entities/layer'
-import { invalidateRasterLayerMetaCache } from '../../infrastructure/cache/rasterLayerCache'
 import { invalidateTileCacheForLayer } from '../../infrastructure/cache/tileCache'
 import { withPgRls } from '../../infrastructure/database/client'
 import { updateLayerById } from '../../repositories/layer.repository'
@@ -18,7 +17,6 @@ export async function updateLayer(
   const updated = await withPgRls(rls, (tx) => updateLayerById(tx, id, patch))
   if (updated) {
     invalidateTileCacheForLayer(updated.slug)
-    invalidateRasterLayerMetaCache(updated.slug)
   }
   return updated
 }

@@ -3,7 +3,7 @@ import * as layerController from '../controllers/layer.controller'
 import { requireRole } from '../middlewares/auth'
 import { rateLimit } from '../middlewares/rateLimit'
 
-/** /api/v1/layers — katalog layer spasial (vektor MVT & raster PMTiles) */
+/** /api/v1/layers — katalog layer spasial (vektor MVT) */
 export const layerRoutes = new Hono()
 
 const uploadRateLimiter = rateLimit({
@@ -18,7 +18,6 @@ layerRoutes.post(
   uploadRateLimiter,
   ...layerController.postImportGeoJson
 )
-layerRoutes.post('/register-pmtiles', requireRole('admin'), ...layerController.postRegisterPmTiles)
 layerRoutes.get('/', ...layerController.getLayers)
 layerRoutes.get('/:slug', ...layerController.getLayer)
 layerRoutes.patch('/:id', requireRole('admin'), ...layerController.patchLayer)

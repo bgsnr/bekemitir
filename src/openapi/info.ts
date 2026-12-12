@@ -23,11 +23,11 @@ export const specInfo = {
     {
       name: 'MapConfig',
       description:
-        'Konfigurasi Peta 3D Server-Driven (Opsi A default Mapbox 3D Terrain -> upgrade Opsi B Drone PMTiles), grup layer, preset multi-layer overlay, & design tokens bersama',
+        'Konfigurasi Peta 3D Server-Driven (terrain DEM eksternal), grup layer, preset multi-layer overlay, & design tokens bersama',
     },
     {
       name: 'Layers',
-      description: 'Katalog layer spasial dinamis (Vector MVT & Raster PMTiles)',
+      description: 'Katalog layer spasial dinamis (Vector MVT)',
     },
     {
       name: 'Tiles',

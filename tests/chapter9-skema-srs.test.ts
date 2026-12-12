@@ -293,8 +293,8 @@ describe('Chapter 9 — Analisis Kesesuaian Partisipatif vs Ancaman & Ringkasan'
   test('hitung_kesesuaian_partisipatif mengikuti matriks SRS 4.9.1 dan mv_kesesuaian_per_dusun', async () => {
     // Layer ancaman: barat = rendah, timur = Tinggi (huruf besar sengaja untuk menguji normalisasi)
     const [layer] = (await execTestSql(
-      `INSERT INTO spatial_layers (slug, name, layer_type, geometry_type, analysis_role)
-       VALUES ('ancaman-kekeringan', 'Ancaman Kekeringan', 'vector_mvt', 'Polygon', 'ancaman')
+      `INSERT INTO spatial_layers (slug, name, geometry_type, analysis_role)
+       VALUES ('ancaman-kekeringan', 'Ancaman Kekeringan', 'Polygon', 'ancaman')
        RETURNING id`
     )) as { id: string }[]
     await execTestSql(

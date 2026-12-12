@@ -72,8 +72,8 @@ export const components = {
         'slug',
         'name',
         'description',
-        'layerType',
         'geometryType',
+        'tileUrlTemplate',
         'minZoom',
         'maxZoom',
         'bbox',
@@ -91,21 +91,14 @@ export const components = {
           example: 'Batas Administrasi & Kerawanan Dusun Kemitir',
         },
         description: { type: 'string' },
-        layerType: { type: 'string', enum: ['vector_mvt', 'raster_pmtiles'] },
         geometryType: {
           type: 'string',
-          enum: ['Point', 'LineString', 'Polygon', 'MultiPolygon', 'Geometry', 'Raster'],
+          enum: ['Point', 'LineString', 'Polygon', 'MultiPolygon', 'Geometry'],
         },
-        pmtilesKey: { type: ['string', 'null'] },
         tileUrlTemplate: {
-          type: ['string', 'null'],
-          example: '/api/v1/tiles/batas-dusun-kemitir/{z}/{x}/{y}.mvt',
+          type: 'string',
+          example: '/api/v1/tiles/batas-dusun-kemitir/{z}/{x}/{y}.mvt?v=1796972319991',
         },
-        rasterTileUrlTemplate: {
-          type: ['string', 'null'],
-          example: '/api/v1/raster-tiles/orthofoto-rgb-kemitir/{z}/{x}/{y}.webp',
-        },
-        pmtilesUrl: { type: ['string', 'null'] },
         minZoom: { type: 'integer', minimum: 0, maximum: 22, example: 0 },
         maxZoom: { type: 'integer', minimum: 0, maximum: 22, example: 18 },
         bbox: {
@@ -115,7 +108,26 @@ export const components = {
           maxItems: 4,
           example: [110.285, -7.235, 110.312, -7.208],
         },
-        styleConfig: { type: 'object', additionalProperties: true },
+        styleConfig: {
+          type: 'object',
+          additionalProperties: true,
+          description:
+            'Gaya tampilan untuk klien. outlineOnly (boolean): poligon digambar sebagai garis batas (tanpa isian kecuali fillColors); strokeColor, strokeWidth, strokeDasharray (array angka): gaya garis; labelProp: nama atribut fitur untuk label; fillColors (objek nilai labelProp -> warna): isian tipis per fitur.',
+          example: {
+            outlineOnly: true,
+            strokeColor: '#ffffff',
+            strokeWidth: 2.5,
+            labelProp: 'nama_dusun',
+            fillColors: { 'Dusun Kemitir': '#facc15', 'Dusun Ngoho': '#22c55e' },
+          },
+        },
+        analysisRole: {
+          type: ['string', 'null'],
+          enum: ['ancaman', 'keterpaparan', 'kerentanan', 'kapasitas', 'risiko', null],
+          description:
+            'Komponen rumus risiko kekeringan. Klien menaruh layer selain "risiko" di bagian "Detail analisis"; null = bukan layer analisis.',
+          example: 'risiko',
+        },
         isPublic: { type: 'boolean', example: true },
         featureCount: { type: 'integer', example: 3 },
         updatedAt: { type: 'string', format: 'date-time' },

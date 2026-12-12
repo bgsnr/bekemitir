@@ -22,7 +22,7 @@ dist/
 build/
 *.tsbuildinfo
 
-# runtime data (uploads, raw rasters)
+# runtime data (uploads, backup lokal)
 /data/
 /uploads/
 

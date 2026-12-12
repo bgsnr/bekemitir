@@ -259,11 +259,6 @@ export async function lockReportForModeration(
   return rows[0] ?? null
 }
 
-export async function lockReportStatus(db: SQL, reportId: string): Promise<ReportStatus | null> {
-  const row = await lockReportForModeration(db, reportId)
-  return row?.status ?? null
-}
-
 export async function updateReportStatus(
   db: SQL,
   params: {

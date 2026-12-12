@@ -18,11 +18,15 @@ interface CuratedGisSpec {
   defaultOpacity: number
   styleConfig: Record<string, unknown>
   metadata: Record<string, unknown>
+  /** Komponen rumus risiko; klien menaruh selain 'risiko' di bagian "Detail analisis". */
+  analysisRole: 'ancaman' | 'keterpaparan' | 'kerentanan' | 'kapasitas' | 'risiko'
 }
 
 // Hanya layer inti mitigasi kekeringan yang dimuat ke WebGIS.
 // Sub-komponen antara Progeo (Kerentanan Ekonomi, Lingkungan, Sosial) tidak dimasukkan
 // karena sudah teragregasi di dalam Hasil Kerentanan Keseluruhan & Hasil Resiko.
+const LADANG_LABEL = 'Ladang & Kebun (belum dibagi per dusun)'
+
 const CURATED_GIS_LAYERS: readonly CuratedGisSpec[] = [
   {
     fileName: 'Hasil Ancaman.geojson',
@@ -36,6 +40,7 @@ const CURATED_GIS_LAYERS: readonly CuratedGisSpec[] = [
     defaultOpacity: 0.62,
     styleConfig: { fillColorProp: 'kelas', strokeColor: '#10271b' },
     metadata: { sumber: 'Tim GIS & Progeo KKN-T UNDIP 2026', unit: 'SLS BPS Desa Kemitir' },
+    analysisRole: 'ancaman',
   },
   {
     fileName: 'Hasil Ketepaparan.geojson',
@@ -49,6 +54,7 @@ const CURATED_GIS_LAYERS: readonly CuratedGisSpec[] = [
     defaultOpacity: 0.58,
     styleConfig: { fillColorProp: 'kelas', strokeColor: '#10271b' },
     metadata: { sumber: 'Tim GIS & Progeo KKN-T UNDIP 2026', unit: 'SLS BPS Desa Kemitir' },
+    analysisRole: 'keterpaparan',
   },
   {
     fileName: 'Hasil Kerentanan Keseluruhan.geojson',
@@ -65,6 +71,7 @@ const CURATED_GIS_LAYERS: readonly CuratedGisSpec[] = [
       sumber: 'Tim GIS & Progeo KKN-T UNDIP 2026',
       komponen: ['Sosial', 'Ekonomi', 'Lingkungan'],
     },
+    analysisRole: 'kerentanan',
   },
   {
     fileName: 'Hasil Keapasitas.geojson',
@@ -78,6 +85,7 @@ const CURATED_GIS_LAYERS: readonly CuratedGisSpec[] = [
     defaultOpacity: 0.55,
     styleConfig: { fillColorProp: 'kelas', strokeColor: '#0f766e' },
     metadata: { sumber: 'Tim GIS & Progeo KKN-T UNDIP 2026', unit: 'SLS BPS Desa Kemitir' },
+    analysisRole: 'kapasitas',
   },
   {
     fileName: 'Hasil Resiko.geojson',
@@ -91,6 +99,7 @@ const CURATED_GIS_LAYERS: readonly CuratedGisSpec[] = [
     defaultOpacity: 0.62,
     styleConfig: { fillColorProp: 'skor', strokeColor: '#10271b' },
     metadata: { sumber: 'Tim GIS & Progeo KKN-T UNDIP 2026', unit: 'SLS BPS Desa Kemitir' },
+    analysisRole: 'risiko',
   },
 ]
 
@@ -144,9 +153,9 @@ export async function seedGisKemitir(): Promise<void> {
     )
   }
 
-  // Buat juga layer batas RT/RW murni (tanpa atribut risiko) untuk kelompok Peta Dasar
+  // Layer batas RT/RW (Peta Dasar) dari file batas SLS terbaru tim GIS; juga sumber poligon dusun di bawah
   const baseRtSource = JSON.parse(
-    readFileSync(resolve(gisDir, 'Hasil Ancaman.geojson'), 'utf8')
+    readFileSync(resolve(gisDir, 'BATASRTRWBARU.geojson'), 'utf8')
   ) as ImportGeoJsonLayerInput['geojson']
   const cleanRtGeoJson: ImportGeoJsonLayerInput['geojson'] = {
     crs: baseRtSource.crs,
@@ -175,8 +184,15 @@ export async function seedGisKemitir(): Promise<void> {
       groupCode: 'peta_dasar',
       layerCode: 'L-02',
       displayOrder: 12,
-      defaultOpacity: 0.4,
-      styleConfig: { strokeColor: '#1e293b' },
+      defaultOpacity: 0.9,
+      // Merah: beda dari batas desa (ungu) dan dusun (garis putih, isian kuning/hijau)
+      styleConfig: {
+        outlineOnly: true,
+        strokeColor: '#ef4444',
+        strokeWidth: 1.5,
+        strokeDasharray: [2, 1.5],
+        labelProp: 'nmsls',
+      },
       metadata: { sumber: 'BPS & Tim GIS KKN-T UNDIP 2026' },
       geojson: cleanRtGeoJson,
     },
@@ -184,6 +200,59 @@ export async function seedGisKemitir(): Promise<void> {
   )
   if (rtLayerRes.status !== 'ok') {
     throw new Error(`Gagal membuat batas-rt-rw-kemitir: ${rtLayerRes.message}`)
+  }
+
+  // Garis batas desa resmi BIG. Gabungan SLS BPS meleset hingga 440 m di batas kabupaten
+  // Semarang–Temanggung (Permendagri 5/2010), jadi garis luar desa diambil dari BIG.
+  const desaSource = JSON.parse(
+    readFileSync(resolve(gisDir, 'Batas Desa Kemitir (BIG).geojson'), 'utf8')
+  ) as ImportGeoJsonLayerInput['geojson']
+  const desaLayerRes = await importGeoJsonLayer(
+    {
+      slug: 'batas-desa-kemitir',
+      name: 'Batas Desa Kemitir (BIG)',
+      description:
+        'Batas administrasi Desa Kemitir hasil delineasi batas desa 2017 yang disepakati (Badan Informasi Geospasial).',
+      groupCode: 'peta_dasar',
+      layerCode: 'L-01',
+      // Di atas poligon tematik (≤ 30), di bawah jalan desa & titik (≥ 50)
+      displayOrder: 40,
+      defaultOpacity: 0.95,
+      // outlineOnly: klien menggambar garis saja (tanpa isian) agar tidak menutupi layer tematik
+      styleConfig: {
+        outlineOnly: true,
+        strokeColor: '#9333ea',
+        strokeWidth: 3.5,
+        strokeDasharray: [3, 1.5],
+      },
+      metadata: {
+        sumber: 'Badan Informasi Geospasial, Batas Wilayah Desa/Kelurahan edisi 12 Juni 2026',
+        status: 'Batas indikatif hasil delineasi batas desa 2017, disepakati',
+      },
+      geojson: {
+        crs: desaSource.crs,
+        features: desaSource.features.map((f) => {
+          const p = f.properties ?? {}
+          return {
+            geometry: f.geometry,
+            properties: {
+              nama: `Desa ${String(p.NAMOBJ)}`,
+              kecamatan: p.WADMKC,
+              kabupaten: p.WADMKK,
+              provinsi: p.WADMPR,
+              kode_kemendagri: p.KDEPUM,
+              kode_bps: p.KDEBPS,
+              luas_ha: Math.round(Number(p.LUASWH) * 10000) / 100,
+              status_batas: p.REMARK,
+            },
+          }
+        }),
+      },
+    },
+    adminRls
+  )
+  if (desaLayerRes.status !== 'ok') {
+    throw new Error(`Gagal membuat batas-desa-kemitir: ${desaLayerRes.message}`)
   }
 
   const ancamanLayerId = importedIds.get('ancaman-kekeringan')!
@@ -195,32 +264,30 @@ export async function seedGisKemitir(): Promise<void> {
       [SEED_IDS.adminUserId]
     )
 
-    // Rapikan metadata layer titik kontrol geodesi UAV agar masuk grup peta_dasar
+    // Tandai komponen rumus risiko (kolom analysis_role) untuk pengelompokan daftar layer di klien
     await tx.unsafe(
-      `UPDATE spatial_layers
-       SET group_code = 'peta_dasar',
-           layer_code = COALESCE(layer_code, 'L-03'),
-           display_order = 15,
-           updated_at = NOW()
-       WHERE slug = 'titik-kontrol-geodesi'`
+      `UPDATE spatial_layers sl
+       SET analysis_role = v.role, updated_at = NOW()
+       FROM unnest($1::text[], $2::text[]) AS v(slug, role)
+       WHERE sl.slug = v.slug`,
+      [CURATED_GIS_LAYERS.map((s) => s.slug), CURATED_GIS_LAYERS.map((s) => s.analysisRole)]
     )
 
-    // Bentuk 3 unit wilayah nyata Desa Kemitir dari penggabungan (ST_Union) poligon BPS SLS:
+    // Desa Kemitir hanya punya 2 dusun. Bentuk keduanya dari penggabungan (ST_Union) poligon SLS BPS:
     // 1. DSN-NGOHO (8 RT pada RW 03 & RW 04: mayoritas ancaman & keterpaparan Tinggi -> status siaga)
     // 2. DSN-KEMITIR (6 RT pada RW 01 & RW 02: kerentanan Sedang-Tinggi, ancaman Rendah -> status waspada)
-    // 3. KWS-LADANG (4 blok ladang & kebun non-permukiman: ancaman Sedang -> status waspada)
+    // 4 blok ladang/kebun SLS belum diketahui masuk dusun mana, jadi tidak dimasukkan ke dusun mana pun;
+    // titik di sana tercatat ke unit desa (DESA-KEMITIR) lewat fill_admin_unit_id.
     const dissolvedRows = (await tx.unsafe(
       `WITH grouped AS (
          SELECT
            CASE
              WHEN vf.properties->>'nmsls' ILIKE '%DUSUN NGOHO%' THEN 'DSN-NGOHO'
-             WHEN vf.properties->>'nmsls' ILIKE '%DUSUN KEMITIR%' THEN 'DSN-KEMITIR'
-             ELSE 'KWS-LADANG'
+             ELSE 'DSN-KEMITIR'
            END AS kode,
            CASE
              WHEN vf.properties->>'nmsls' ILIKE '%DUSUN NGOHO%' THEN 'Dusun Ngoho'
-             WHEN vf.properties->>'nmsls' ILIKE '%DUSUN KEMITIR%' THEN 'Dusun Kemitir'
-             ELSE 'Kawasan Ladang & Kebun'
+             ELSE 'Dusun Kemitir'
            END AS nama,
            CASE
              WHEN vf.properties->>'nmsls' ILIKE '%DUSUN NGOHO%' THEN 'siaga'
@@ -228,14 +295,15 @@ export async function seedGisKemitir(): Promise<void> {
            END AS status_kekeringan,
            CASE
              WHEN vf.properties->>'nmsls' ILIKE '%DUSUN NGOHO%' THEN '8 RT (RW 03 & RW 04)'
-             WHEN vf.properties->>'nmsls' ILIKE '%DUSUN KEMITIR%' THEN '6 RT (RW 01 & RW 02)'
-             ELSE '4 Blok Pertanian & Perkebunan'
+             ELSE '6 RT (RW 01 & RW 02)'
            END AS cakupan_wilayah,
            COUNT(*)::int AS jumlah_sls,
            ROUND(SUM((vf.properties->>'luas_ha')::numeric), 2) AS luas_ha,
            ST_Multi(ST_MakeValid(ST_Union(vf.geom))) AS geom
          FROM vector_features vf
          WHERE vf.layer_id = $1::uuid
+           AND (vf.properties->>'nmsls' ILIKE '%DUSUN NGOHO%'
+                OR vf.properties->>'nmsls' ILIKE '%DUSUN KEMITIR%')
          GROUP BY 1, 2, 3, 4
        )
        SELECT
@@ -252,7 +320,7 @@ export async function seedGisKemitir(): Promise<void> {
          ST_YMax(geom) AS max_lat
        FROM grouped
        ORDER BY kode`,
-      [ancamanLayerId]
+      [rtLayerRes.layer.id]
     )) as {
       kode: string
       nama: string
@@ -267,23 +335,47 @@ export async function seedGisKemitir(): Promise<void> {
       max_lat: number
     }[]
 
+    // 4 blok ladang/kebun ikut digambar (abu-abu) di layer dusun agar jelas belum dibagi, tapi bukan unit dusun
+    const ladangRows = (await tx.unsafe(
+      `SELECT
+         ROUND(SUM((vf.properties->>'luas_ha')::numeric), 2)::float8 AS luas_ha,
+         ST_AsGeoJSON(ST_Multi(ST_MakeValid(ST_Union(vf.geom)))) AS geom_json,
+         ST_XMin(ST_Extent(vf.geom)) AS min_lng,
+         ST_YMin(ST_Extent(vf.geom)) AS min_lat,
+         ST_XMax(ST_Extent(vf.geom)) AS max_lng,
+         ST_YMax(ST_Extent(vf.geom)) AS max_lat
+       FROM vector_features vf
+       WHERE vf.layer_id = $1::uuid
+         AND vf.properties->>'nmsls' NOT ILIKE '%DUSUN %'
+       HAVING COUNT(*) > 0`,
+      [rtLayerRes.layer.id]
+    )) as {
+      luas_ha: number
+      geom_json: string
+      min_lng: number
+      min_lat: number
+      max_lng: number
+      max_lat: number
+    }[]
+
+    const bboxRows = [...dissolvedRows, ...ladangRows]
     const dusunBbox: [number, number, number, number] = [
-      Number(Math.min(...dissolvedRows.map((r) => Number(r.min_lng))).toFixed(6)),
-      Number(Math.min(...dissolvedRows.map((r) => Number(r.min_lat))).toFixed(6)),
-      Number(Math.max(...dissolvedRows.map((r) => Number(r.max_lng))).toFixed(6)),
-      Number(Math.max(...dissolvedRows.map((r) => Number(r.max_lat))).toFixed(6)),
+      Number(Math.min(...bboxRows.map((r) => Number(r.min_lng))).toFixed(6)),
+      Number(Math.min(...bboxRows.map((r) => Number(r.min_lat))).toFixed(6)),
+      Number(Math.max(...bboxRows.map((r) => Number(r.max_lng))).toFixed(6)),
+      Number(Math.max(...bboxRows.map((r) => Number(r.max_lat))).toFixed(6)),
     ]
 
     // Perbarui layer batas-dusun-kemitir dengan geometri asli Desa Kemitir
     const dusunLayerRows = (await tx.unsafe(
       `INSERT INTO spatial_layers (
          id, slug, name, description, group_code, layer_code, display_order, default_opacity,
-         layer_type, geometry_type, min_zoom, max_zoom, bbox, style_config, is_public, feature_count
+         geometry_type, min_zoom, max_zoom, bbox, style_config, is_public, feature_count
        ) VALUES (
-         $1::uuid, 'batas-dusun-kemitir', 'Batas Wilayah Dusun & Kawasan Kemitir',
-         'Batas wilayah Dusun Ngoho, Dusun Kemitir, dan kawasan ladang/kebun hasil penyatuan poligon SLS BPS Desa Kemitir.',
-         'peta_dasar', 'L-01', 10, 0.42,
-         'vector_mvt', 'MultiPolygon', 0, 14, $2::text::jsonb, $3::text::jsonb, true, $4
+         $1::uuid, 'batas-dusun-kemitir', 'Batas Wilayah Dusun',
+         'Wilayah Dusun Ngoho dan Dusun Kemitir (penyatuan poligon SLS BPS per RT), plus blok ladang/kebun yang belum dibagi per dusun.',
+         'peta_dasar', 'L-01', 10, 0.9,
+         'MultiPolygon', 0, 14, $2::text::jsonb, $3::text::jsonb, true, $4
        )
        ON CONFLICT (slug) DO UPDATE SET
          name = EXCLUDED.name,
@@ -301,8 +393,19 @@ export async function seedGisKemitir(): Promise<void> {
       [
         SEED_IDS.dusunLayerId,
         JSON.stringify(dusunBbox),
-        JSON.stringify({ fillColorProp: 'status_kekeringan', fillOpacity: 0.42, strokeColor: '#10271b' }),
-        dissolvedRows.length,
+        // Isian tipis per dusun (fillColors menurut labelProp) + garis putih agar kontras di citra satelit
+        JSON.stringify({
+          outlineOnly: true,
+          strokeColor: '#ffffff',
+          strokeWidth: 2.5,
+          labelProp: 'nama_dusun',
+          fillColors: {
+            'Dusun Kemitir': '#facc15',
+            'Dusun Ngoho': '#22c55e',
+            [LADANG_LABEL]: '#9ca3af',
+          },
+        }),
+        dissolvedRows.length + ladangRows.length,
       ]
     )) as { id: string }[]
     const dusunLayerId = dusunLayerRows[0]!.id
@@ -325,26 +428,65 @@ export async function seedGisKemitir(): Promise<void> {
         ]
       )
     }
+    for (const row of ladangRows) {
+      await tx.unsafe(
+        `INSERT INTO vector_features (layer_id, properties, geom)
+         VALUES ($1::uuid, $2::text::jsonb, ST_SetSRID(ST_GeomFromGeoJSON($3), 4326))`,
+        [
+          dusunLayerId,
+          JSON.stringify({
+            nama_dusun: LADANG_LABEL,
+            cakupan_wilayah: 'Ladang Gumuk Pencu, Kebun Sekencur, Kebun Salaran, Ladang Setuking',
+            keterangan: 'Belum dibagi per dusun; menunggu konfirmasi perangkat desa',
+            luas_ha: Number(row.luas_ha),
+          }),
+          row.geom_json,
+        ]
+      )
+    }
 
-    // Bersihkan unit dusun kotak sintetis lama (KMT-01..03) dan simpan unit wilayah asli Desa Kemitir
-    await tx.unsafe(`UPDATE users SET admin_unit_id = NULL WHERE admin_unit_id IN (SELECT id FROM admin_units WHERE kode IN ('KMT-01', 'KMT-02', 'KMT-03'))`)
-    await tx.unsafe(`UPDATE drought_reports SET admin_unit_id = NULL WHERE admin_unit_id IN (SELECT id FROM admin_units WHERE kode IN ('KMT-01', 'KMT-02', 'KMT-03'))`)
-    await tx.unsafe(`UPDATE water_sources SET admin_unit_id = NULL WHERE admin_unit_id IN (SELECT id FROM admin_units WHERE kode IN ('KMT-01', 'KMT-02', 'KMT-03'))`)
-    await tx.unsafe(`UPDATE participatory_features SET admin_unit_id = NULL WHERE admin_unit_id IN (SELECT id FROM admin_units WHERE kode IN ('KMT-01', 'KMT-02', 'KMT-03'))`)
-    await tx.unsafe(`DELETE FROM priority_runs`)
-    await tx.unsafe(`DELETE FROM admin_units WHERE kode IN ('KMT-01', 'KMT-02', 'KMT-03')`)
+    // Unit desa dari batas BIG: induk kedua dusun sekaligus cadangan untuk titik di luar dusun
+    // (blok ladang/kebun dan potongan barat yang tidak tercakup SLS)
+    const desaUnitRows = (await tx.unsafe(
+      `INSERT INTO admin_units (kode, nama, level, geom)
+       SELECT 'DESA-KEMITIR', 'Desa Kemitir', 'desa', ST_Multi(ST_Union(vf.geom))
+       FROM vector_features vf
+       WHERE vf.layer_id = $1::uuid
+       ON CONFLICT (kode) DO UPDATE SET nama = EXCLUDED.nama, geom = EXCLUDED.geom
+       RETURNING id`,
+      [desaLayerRes.layer.id]
+    )) as { id: string }[]
+    const desaUnitId = desaUnitRows[0]!.id
 
     for (const row of dissolvedRows) {
       await tx.unsafe(
-        `INSERT INTO admin_units (kode, nama, level, jumlah_kk, geom)
-         VALUES ($1, $2, 'dusun', NULL, ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON($3), 4326)))
+        `INSERT INTO admin_units (kode, nama, level, parent_id, jumlah_kk, geom)
+         VALUES ($1, $2, 'dusun', $4::uuid, NULL, ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON($3), 4326)))
          ON CONFLICT (kode) DO UPDATE SET
            nama = EXCLUDED.nama,
+           parent_id = EXCLUDED.parent_id,
            jumlah_kk = NULL,
            geom = EXCLUDED.geom`,
-        [row.kode, row.nama, row.geom_json]
+        [row.kode, row.nama, row.geom_json, desaUnitId]
       )
     }
+
+    // Hapus unit lama: kotak sintetis KMT-01..03 dan "Kawasan Ladang & Kebun" yang dulu dianggap dusun.
+    // FK ON DELETE SET NULL mengosongkan admin_unit_id; baris berlokasi lalu diisi ulang di bawah.
+    await tx.unsafe(`DELETE FROM priority_runs`)
+    await tx.unsafe(`DELETE FROM admin_units WHERE kode = ANY($1::text[])`, [
+      ['KMT-01', 'KMT-02', 'KMT-03', 'KWS-LADANG'],
+    ])
+    // Trigger fill_admin_unit_id mengisi unit terkecil yang memuat lokasi (dusun, atau desa sebagai cadangan)
+    await tx.unsafe(
+      `UPDATE drought_reports SET admin_unit_id = NULL WHERE admin_unit_id IS NULL AND geom IS NOT NULL`
+    )
+    await tx.unsafe(
+      `UPDATE water_sources SET admin_unit_id = NULL WHERE admin_unit_id IS NULL AND geom IS NOT NULL`
+    )
+    await tx.unsafe(
+      `UPDATE participatory_features SET admin_unit_id = NULL WHERE admin_unit_id IS NULL AND geom IS NOT NULL`
+    )
 
     await tx.unsafe(
       `UPDATE users
@@ -354,7 +496,12 @@ export async function seedGisKemitir(): Promise<void> {
     )
 
     // Pindahkan 4 laporan contoh bawaan seed ke titik koordinat nyata di dalam Desa Kemitir
-    const relocatedSampleReports: readonly { id: string; lng: number; lat: number; ket: string }[] = [
+    const relocatedSampleReports: readonly {
+      id: string
+      lng: number
+      lat: number
+      ket: string
+    }[] = [
       {
         id: '44444444-4444-4444-8444-444444444401',
         lng: 110.27082,

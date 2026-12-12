@@ -1,7 +1,8 @@
 /**
  * Satu sumber Design System untuk identitas visual konsisten antara
  * WebGIS (webgiskemitir) dan aplikasi Android (appgiskemitir).
- * Disajikan melalui GET /api/v1/map-config dan disalin ke docs/design-tokens.json.
+ * Disajikan melalui GET /api/v1/map-config (data.designTokens). Setiap kali diubah, salin hasilnya ke
+ * src/design-tokens.json di webgiskemitir & appgiskemitir (keduanya mengimpor salinan lokal itu).
  */
 export const DESIGN_TOKENS = Object.freeze({
   brand: Object.freeze({

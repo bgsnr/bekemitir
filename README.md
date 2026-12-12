@@ -9,7 +9,7 @@ Backend API untuk pemantauan kekeringan berbasis Web GIS (proyek KKN). Menyajika
 - **Validasi**: [Zod](https://zod.dev/)
 - **Basis data**: PostgreSQL 16 + PostGIS 3.4 (pengembangan, tes, dan produksi)
 - **Penyimpanan**: RustFS self-hosted (S3-compatible, container `rustfs`) atau folder lokal untuk dev/test
-- **Tipe data spasial**: Vector tiles (MVT) via `ST_AsMVT`, raster disajikan sebagai PMTiles dari storage
+- **Tipe data spasial**: Vector tiles (MVT) via `ST_AsMVT` (tanpa raster drone; terrain 3D dari DEM eksternal)
 
 ## Fitur Utama
 
@@ -18,10 +18,6 @@ Backend API untuk pemantauan kekeringan berbasis Web GIS (proyek KKN). Menyajika
 - Pelindungan: CORS berbasis allowlist, rate limiting, validasi body/param/query dengan Zod, batas ukuran body
 - Layanan spasial: endpoint tiles MVT, ringkasan berbasis materialized view
 - Import layer vektor oleh admin: `POST /api/v1/layers/import-geojson` (GeoJSON EPSG:4326, maks 10 MB, diproses langsung)
-- Layer raster (orthofoto/DTM), dikonfigurasi sekali oleh tim teknis:
-  1. Konversi `.tif` → `.pmtiles`: `docker compose --profile tools run --rm raster-tools rgb "/work/raw/<file>.tif" --slug <slug>`
-  2. Unggah ke RustFS: `bun run storage:put uploads/pmtiles/<slug>.pmtiles`
-  3. Daftarkan layer: `POST /api/v1/layers/register-pmtiles` lewat `http://localhost:3000/api/v1/docs` (login admin)
 - Dokumentasi: `GET /api/v1/openapi.json` dan `GET /api/v1/docs` (Scalar)
 - Health check: `GET /api/v1/health`
 
@@ -38,7 +34,7 @@ src/
 ├── validators/       # skema Zod per resource
 ├── entities/         # tipe/model domain
 ├── middlewares/      # auth, rateLimit, security, errorHandler
-├── infrastructure/   # database/ (pool, migrate, seed), storage/ (RustFS/S3 + folder lokal), pmtiles/, cache/
+├── infrastructure/   # database/ (pool, migrate, seed), storage/ (RustFS/S3 + folder lokal), cache/
 ├── utils/            # helper murni (crypto, tileMath, geojson, response, …)
 └── openapi/          # sumber spesifikasi OpenAPI 3.1 (kode), dipecah per resource di paths/
 docs/               # Dokumen untuk manusia (panduan repo web/app, design tokens)
@@ -70,7 +66,6 @@ Variabel penting (lihat `.env.example`):
 | `TRUST_PROXY` | `true` bila API di belakang Nginx/Cloudflare, agar rate limit memakai IP asli klien |
 | `CORS_ORIGINS` | Daftar origin yang diizinkan (dipisah koma, tanpa `*` jika pakai credentials) |
 | `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET` | RustFS (juga login console `http://localhost:9001`). Kosongkan `S3_ENDPOINT` untuk folder lokal saja |
-| `STORAGE_PUBLIC_URL` | Prefix URL file untuk klien (`<API>/api/v1/storage`) |
 | `S3_REGION` | Region SigV4 (RustFS: `us-east-1`) |
 | `LOCAL_UPLOAD_DIR` | Folder penyimpanan bila `S3_ENDPOINT` kosong |
 | `MAP_*` | Nilai cadangan kamera & terrain peta 3D bila tabel `map_settings` kosong; normalnya diatur admin lewat `PATCH /api/v1/map-config` |
@@ -83,7 +78,7 @@ Catatan: file `.env` diabaikan oleh git. Jangan commit kredensial.
 # Install deps (hanya bun)
 bun install
 
-# Nyalakan PostgreSQL + PostGIS (wajib untuk dev & test) dan RustFS (storage foto & .pmtiles)
+# Nyalakan PostgreSQL + PostGIS (wajib untuk dev & test) dan RustFS (storage foto)
 docker compose up -d db rustfs
 bun run storage:init   # buat bucket sekali
 
@@ -116,10 +111,10 @@ Server akan berjalan sesuai `PORT`. Endpoint health: `http://localhost:<PORT>/ap
 - Prefix: `/api/v1`
 - Health: `GET /health`
 - Docs: `GET /docs`, `GET /openapi.json`
-- Router: `auth`, `map-config`, `layers`, `tiles`, `raster-tiles`, `reports`, `summaries`, `storage`
+- Router: `auth`, `map-config`, `layers`, `tiles`, `reports`, `summaries`, `storage`
 - Peran: pengunjung (`anon`, tanpa login), **warga** (login Google di app, mengirim laporan), **admin** (login email + kata sandi di web, memverifikasi laporan)
 - Laporan warga: `POST /reports/sync` (warga) → status `terkirim` → admin `PATCH /reports/:id/status` (`diverifikasi` / `ditolak` + alasan) → hanya laporan terverifikasi tampil di `GET /reports`, tile `laporan`, dan ringkasan (lokasi publik dikaburkan ±50 m)
-- Storage: `GET /storage/*` (pmtiles/ & photos/) dari RustFS atau folder lokal; mendukung HTTP Range untuk PMTiles
+- Storage: `GET /storage/photos/*` dari RustFS atau folder lokal; mendukung HTTP Range
 
 Untuk detail skema/request/response, lihat `openapi.json` atau halaman docs.
 
@@ -127,9 +122,9 @@ Untuk detail skema/request/response, lihat `openapi.json` atau halaman docs.
 
 - **SQL**: hanya parameterized query. Jangan bangun SQL dengan template literal/interpolasi string.
 - **Spasial**: gunakan index GiST pada kolom geometry, filter dengan bounding box (`&&`/`ST_TileEnvelope`) sebelum operasi mahal.
-- **Impor**: vektor hanya GeoJSON EPSG:4326 (≤ 10 MB) yang diproses langsung di request; raster dikonversi offline ke PMTiles, tidak pernah di server API.
+- **Impor**: hanya GeoJSON (EPSG:4326 atau UTM 49S, ≤ 10 MB) yang diproses langsung di request. Tidak ada layer raster drone (orthofoto/DSM/DTM).
 - **Keamanan**: validasi di route boundary, rate limit endpoint sensitif, jangan log token/rahasia, simpan upload dengan nama UUID.
-- **Storage/PMTiles**: hanya backend yang mengakses RustFS (port 9000/9001 hanya di 127.0.0.1); klien unggah foto & baca file lewat API.
+- **Storage**: hanya backend yang mengakses RustFS (port 9000/9001 hanya di 127.0.0.1); klien unggah foto & baca file lewat API.
 - **Row Level Security**: terapkan untuk tabel user-scoped dengan identity per sesi/konnek.
 - **Konsistensi**: envelope JSON untuk sukses/error, paginasi untuk list, batasi `SELECT *`.
 

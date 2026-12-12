@@ -1,9 +1,8 @@
 import type { SQL } from 'bun'
-import { config } from '../config/env'
 import type {
   BBox,
+  LayerAnalysisRole,
   LayerGeometryType,
-  LayerType,
   SpatialLayerRecord,
   UpdateLayerPatch,
 } from '../entities/layer'
@@ -18,20 +17,19 @@ interface LayerRow {
   display_order?: number | string
   default_opacity?: number | string
   metadata?: string | Record<string, unknown>
-  layer_type: LayerType
   geometry_type: LayerGeometryType
-  pmtiles_key: string | null
   min_zoom: number
   max_zoom: number
   bbox: string | BBox
   style_config: string | Record<string, unknown>
+  analysis_role?: LayerAnalysisRole | null
   is_public: number | boolean
   feature_count: number
   updated_at: string | Date
   created_at: string | Date
 }
 
-/** Memetakan baris DB ke record API, termasuk URL tile vektor/raster siap pakai. */
+/** Memetakan baris DB ke record API, termasuk URL tile vektor siap pakai. */
 function mapRowToLayerRecord(row: LayerRow): SpatialLayerRecord {
   const bboxParsed: BBox = typeof row.bbox === 'string' ? JSON.parse(row.bbox) : row.bbox
   const styleParsed: Record<string, unknown> =
@@ -43,19 +41,6 @@ function mapRowToLayerRecord(row: LayerRow): SpatialLayerRecord {
         ? JSON.parse(row.metadata)
         : row.metadata
 
-  const isVector = row.layer_type === 'vector_mvt'
-  const pmtilesUrl =
-    !isVector && row.pmtiles_key
-      ? `${config.STORAGE_PUBLIC_URL.replace(/\/$/, '')}/${row.pmtiles_key}`
-      : null
-
-  const rawTileFmt = String(metadataParsed.tileFormat ?? 'webp').toLowerCase()
-  const tileExt = rawTileFmt === 'png' ? 'png' : rawTileFmt === 'jpg' ? 'jpg' : 'webp'
-  const rasterTileUrlTemplate =
-    !isVector && row.pmtiles_key
-      ? `/api/v1/raster-tiles/${row.slug}/{z}/{x}/{y}.${tileExt}`
-      : null
-
   return {
     id: row.id,
     slug: row.slug,
@@ -66,16 +51,14 @@ function mapRowToLayerRecord(row: LayerRow): SpatialLayerRecord {
     displayOrder: row.display_order !== undefined ? Number(row.display_order) : 0,
     defaultOpacity: row.default_opacity !== undefined ? Number(row.default_opacity) : 0.8,
     metadata: metadataParsed,
-    layerType: row.layer_type,
     geometryType: row.geometry_type,
-    pmtilesKey: row.pmtiles_key,
-    tileUrlTemplate: isVector ? `/api/v1/tiles/${row.slug}/{z}/{x}/{y}.mvt` : null,
-    rasterTileUrlTemplate,
-    pmtilesUrl,
+    // ?v= berubah tiap layer diperbarui, agar tile lama di cache browser (max-age 1 jam) tidak dipakai
+    tileUrlTemplate: `/api/v1/tiles/${row.slug}/{z}/{x}/{y}.mvt?v=${new Date(row.updated_at).getTime()}`,
     minZoom: Number(row.min_zoom),
     maxZoom: Number(row.max_zoom),
     bbox: bboxParsed,
     styleConfig: styleParsed,
+    analysisRole: row.analysis_role ?? null,
     isPublic: Boolean(row.is_public),
     featureCount: Number(row.feature_count),
     updatedAt:
@@ -161,74 +144,7 @@ export async function deleteLayerById(db: SQL, id: string): Promise<string | nul
   return null
 }
 
-/** Daftar/perbarui layer raster PMTiles (Opsi B) beserta seluruh metadata dari admin. */
-export async function upsertRasterLayer(
-  db: SQL,
-  params: {
-    id: string
-    slug: string
-    name: string
-    description: string
-    groupCode: string
-    layerCode: string
-    displayOrder: number
-    defaultOpacity: number
-    metadata: Record<string, unknown>
-    pmtilesKey: string
-    minZoom: number
-    maxZoom: number
-    bbox: BBox
-    isPublic: boolean
-  }
-): Promise<SpatialLayerRecord> {
-  const rows = await db.unsafe(
-    `INSERT INTO spatial_layers (
-       id, slug, name, description, group_code, layer_code, display_order, default_opacity,
-       metadata, layer_type, geometry_type, pmtiles_key, min_zoom, max_zoom, bbox,
-       is_public, feature_count
-     ) VALUES (
-       $1::uuid, $2, $3, $4, $5, $6, $7, $8,
-       $9::text::jsonb, 'raster_pmtiles', 'Raster', $10, $11, $12, $13::text::jsonb,
-       $14, 1
-     )
-     ON CONFLICT (slug) DO UPDATE SET
-       name = EXCLUDED.name,
-       description = EXCLUDED.description,
-       group_code = EXCLUDED.group_code,
-       layer_code = EXCLUDED.layer_code,
-       display_order = EXCLUDED.display_order,
-       default_opacity = EXCLUDED.default_opacity,
-       metadata = EXCLUDED.metadata,
-       layer_type = 'raster_pmtiles',
-       geometry_type = 'Raster',
-       pmtiles_key = EXCLUDED.pmtiles_key,
-       min_zoom = EXCLUDED.min_zoom,
-       max_zoom = EXCLUDED.max_zoom,
-       bbox = EXCLUDED.bbox,
-       is_public = EXCLUDED.is_public,
-       updated_at = NOW()
-     RETURNING *`,
-    [
-      params.id,
-      params.slug,
-      params.name,
-      params.description,
-      params.groupCode,
-      params.layerCode,
-      params.displayOrder,
-      params.defaultOpacity,
-      JSON.stringify(params.metadata),
-      params.pmtilesKey,
-      params.minZoom,
-      params.maxZoom,
-      JSON.stringify(params.bbox),
-      params.isPublic,
-    ]
-  )
-  return mapRowToLayerRecord((rows as LayerRow[])[0])
-}
-
-/** Layer vektor hasil import GeoJSON; slug yang sudah ada (termasuk raster) ditimpa menjadi vektor. */
+/** Layer vektor hasil import GeoJSON; slug yang sudah ada ditimpa seluruh isinya. */
 export async function upsertVectorLayer(
   db: SQL,
   params: {
@@ -250,11 +166,11 @@ export async function upsertVectorLayer(
   const rows = await db.unsafe(
     `INSERT INTO spatial_layers (
        id, slug, name, description, group_code, layer_code, display_order, default_opacity,
-       style_config, metadata, layer_type, geometry_type, bbox, feature_count
+       style_config, metadata, geometry_type, bbox, feature_count
      ) VALUES (
        $1::uuid, $2, $3, COALESCE($4, ''), $5, $6, COALESCE($7, 0), COALESCE($8, 0.8),
        COALESCE($9::text::jsonb, '{}'::jsonb), COALESCE($10::text::jsonb, '{}'::jsonb),
-       'vector_mvt', $11, $12::text::jsonb, $13
+       $11, $12::text::jsonb, $13
      )
      ON CONFLICT (slug) DO UPDATE SET
        name = EXCLUDED.name,
@@ -265,8 +181,6 @@ export async function upsertVectorLayer(
        default_opacity = COALESCE($8, spatial_layers.default_opacity),
        style_config = COALESCE($9::text::jsonb, spatial_layers.style_config),
        metadata = COALESCE($10::text::jsonb, spatial_layers.metadata),
-       layer_type = 'vector_mvt',
-       pmtiles_key = NULL,
        geometry_type = EXCLUDED.geometry_type,
        bbox = EXCLUDED.bbox,
        feature_count = EXCLUDED.feature_count,

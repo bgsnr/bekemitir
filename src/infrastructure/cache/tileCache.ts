@@ -75,10 +75,6 @@ export function bumpDynamicTileVersion(slug: DynamicTileSlug): void {
   tileCache.deleteByPrefix(`${slug}:`)
 }
 
-export function getReportsVersionToken(): string {
-  return dynamicVersions[REPORTS_LAYER_SLUG]
-}
-
 export function bumpReportsTileVersion(): void {
   bumpDynamicTileVersion(REPORTS_LAYER_SLUG)
 }

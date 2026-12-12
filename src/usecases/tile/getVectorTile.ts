@@ -44,16 +44,15 @@ async function resolveVectorLayerMeta(
   }
 
   const layer = await getLayerBySlug(layerSlug, rls)
-  const meta: CachedVectorLayerMeta | null =
-    layer && layer.layerType === 'vector_mvt'
-      ? {
-          id: layer.id,
-          slug: layer.slug,
-          minZoom: layer.minZoom,
-          maxZoom: layer.maxZoom,
-          updatedAt: layer.updatedAt,
-        }
-      : null
+  const meta: CachedVectorLayerMeta | null = layer
+    ? {
+        id: layer.id,
+        slug: layer.slug,
+        minZoom: layer.minZoom,
+        maxZoom: layer.maxZoom,
+        updatedAt: layer.updatedAt,
+      }
+    : null
 
   setCachedVectorLayerMeta(metaKey, meta)
   return meta

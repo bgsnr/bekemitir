@@ -7,7 +7,7 @@ import { clearRateLimitBucketsForTests } from '../src/middlewares/rateLimit'
 import { adminAccessToken, wargaAuth } from './helpers/auth'
 
 
-describe('Chapter 7 — Server-Driven 3D Map Config (Opsi A -> Opsi B), Presets & Layer Metadata', () => {
+describe('Chapter 7 — Server-Driven 3D Map Config, Presets & Layer Metadata', () => {
   beforeEach(async () => {
     await resetTestDatabase()
     clearAllTileCache()
@@ -15,7 +15,7 @@ describe('Chapter 7 — Server-Driven 3D Map Config (Opsi A -> Opsi B), Presets 
     await seedDatabase()
   })
 
-  test('GET /api/v1/map-config mengembalikan default Opsi A (Mapbox 3D Terrain), 8 grup layer, 3 preset, dan design tokens', async () => {
+  test('GET /api/v1/map-config mengembalikan terrain DEM eksternal, 8 grup layer, 3 preset, dan design tokens', async () => {
     const res = await app.request('/api/v1/map-config')
     expect(res.status).toBe(200)
 
@@ -23,17 +23,8 @@ describe('Chapter 7 — Server-Driven 3D Map Config (Opsi A -> Opsi B), Presets 
       success: boolean
       data: {
         camera: { center: [number, number]; zoom: number; pitch: number; bearing: number }
-        terrain: {
-          enabled: boolean
-          mode: string
-          type: string
-          url: string | null
-          encoding: string
-          tileSize: number
-          exaggeration: number
-        }
-        orthophoto: { enabled: boolean; pmtilesKey: string | null; pmtilesUrl: string | null }
-        basemaps: { id: string; styleUrl?: string; isDefault: boolean }[]
+        terrain: { enabled: boolean; mode: string; exaggeration: number }
+        basemaps: { id: string; name: string; isDefault: boolean }[]
         layerGroups: { code: string; name: string }[]
         overlayPresets: { slug: string; layersConfig: unknown[] }[]
         designTokens: { brand: { appName: string }; droughtSeverity: Record<string, string> }
@@ -44,22 +35,20 @@ describe('Chapter 7 — Server-Driven 3D Map Config (Opsi A -> Opsi B), Presets 
     expect(body.data.camera.center).toEqual([110.281, -7.225])
     expect(body.data.camera.pitch).toBe(45)
 
-    // Verifikasi Opsi A aktif secara default (Mapbox 3D Terrain DEM)
-    expect(body.data.terrain.enabled).toBe(true)
-    expect(body.data.terrain.mode).toBe('external_dem')
-    expect(body.data.terrain.encoding).toBe('mapbox')
-    expect(body.data.terrain.tileSize).toBe(512)
-    expect(body.data.terrain.url).toBe('mapbox://mapbox.mapbox-terrain-dem-v1')
+    // Terrain netral provider: hanya nyala/mati & skala (sumber DEM dipilih tiap klien)
+    expect(body.data.terrain).toEqual({ enabled: true, mode: 'external_dem', exaggeration: 1.4 })
 
-    // Orthofoto drone belum aktif pada Opsi A
-    expect(body.data.orthophoto.enabled).toBe(false)
-    expect(body.data.orthophoto.pmtilesUrl).toBeNull()
+    // Raster drone sudah dihapus: tidak ada blok orthophoto di payload
+    expect(body.data).not.toHaveProperty('orthophoto')
 
-    // Katalog basemap Mapbox, grup layer, preset multi-layer overlay, dan design tokens tersedia
-    expect(body.data.basemaps.length).toBeGreaterThanOrEqual(3)
-    expect(body.data.basemaps[0].styleUrl).toBe('mapbox://styles/mapbox/satellite-streets-v12')
+    // Basemap netral provider (tanpa URL style), grup layer, preset multi-layer overlay, dan design tokens
+    expect(body.data.basemaps).toEqual([
+      { id: 'satellite-streets', name: 'Satelit & Nama Desa', isDefault: true },
+      { id: 'outdoors', name: 'Lereng & Topografi', isDefault: false },
+      { id: 'streets', name: 'Peta Jalan Desa', isDefault: false },
+    ])
     expect(body.data.layerGroups.length).toBe(8)
-    expect(body.data.overlayPresets.length).toBeGreaterThanOrEqual(3)
+    expect(body.data.overlayPresets.length).toBe(3)
     expect(body.data.overlayPresets[0].slug).toBe('ancaman-keterpaparan-air-partisipatif')
     expect(body.data.designTokens.brand.appName).toBe('Kemitir Tangguh Bencana')
     expect(body.data.designTokens.droughtSeverity.awas).toBe('#DC2626')
@@ -81,45 +70,79 @@ describe('Chapter 7 — Server-Driven 3D Map Config (Opsi A -> Opsi B), Presets 
     expect(wargaRes.status).toBe(403)
   })
 
-  test('Admin dapat melakukan upgrade live dari Opsi A ke Opsi B (DTM + Orthofoto Drone PMTiles) tanpa ubah kode klien', async () => {
+  test('Admin dapat mengatur skala & mematikan terrain; URL/encoding DEM, DTM drone & orthofoto ditolak', async () => {
     const adminToken = await adminAccessToken()
+    const patch = (body: Record<string, unknown>) =>
+      app.request('/api/v1/map-config', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify(body),
+      })
 
-    const patchRes = await app.request('/api/v1/map-config', {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${adminToken}`,
-      },
-      body: JSON.stringify({
-        terrainMode: 'pmtiles_dtm',
-        terrainUrl: 'pmtiles/dtm-kemitir-2026.pmtiles',
-        terrainEncoding: 'terrarium',
-        terrainExaggeration: 1.8,
-        orthophotoPmtilesKey: 'pmtiles/orthofoto-kemitir-2026.pmtiles',
-        orthophotoOpacity: 0.95,
-      }),
-    })
-    expect(patchRes.status).toBe(200)
+    const okRes = await patch({ terrainExaggeration: 1.8 })
+    expect(okRes.status).toBe(200)
+    const json = (await okRes.json()) as { data: { terrain: unknown } }
+    expect(json.data.terrain).toEqual({ enabled: true, mode: 'external_dem', exaggeration: 1.8 })
 
-    const getRes = await app.request('/api/v1/map-config')
-    const json = (await getRes.json()) as {
-      data: {
-        terrain: { enabled: boolean; mode: string; url: string; exaggeration: number }
-        orthophoto: { enabled: boolean; pmtilesUrl: string; opacity: number }
-      }
+    const offJson = (await (await patch({ terrainMode: 'off' })).json()) as {
+      data: { terrain: unknown }
     }
+    expect(offJson.data.terrain).toEqual({ enabled: false, mode: 'off', exaggeration: 1.8 })
 
-    expect(json.data.terrain.enabled).toBe(true)
-    expect(json.data.terrain.mode).toBe('pmtiles_dtm')
-    expect(json.data.terrain.url).toStartWith('pmtiles://')
-    expect(json.data.terrain.url).toContain('pmtiles/dtm-kemitir-2026.pmtiles')
-    expect(json.data.terrain.exaggeration).toBe(1.8)
-    expect(json.data.orthophoto.enabled).toBe(true)
-    expect(json.data.orthophoto.pmtilesUrl).toContain('pmtiles/orthofoto-kemitir-2026.pmtiles')
-    expect(json.data.orthophoto.opacity).toBe(0.95)
+    // Sumber DEM milik tiap klien: URL/encoding dari backend akan membuat web & app tidak sinkron
+    const terrarium = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'
+    expect((await patch({ terrainUrl: terrarium })).status).toBe(400)
+    expect((await patch({ terrainEncoding: 'terrarium' })).status).toBe(400)
+    expect((await patch({ terrainMode: 'pmtiles_dtm' })).status).toBe(400)
+    expect((await patch({ orthophotoPmtilesKey: 'pmtiles/orthofoto.pmtiles' })).status).toBe(400)
   })
 
-  test('PATCH /api/v1/map-config menolak input tidak valid & path traversal via Zod (400)', async () => {
+  test('Admin dapat mengatur daftar basemap; id tak dikenal, URL style, dan id ganda ditolak', async () => {
+    const adminToken = await adminAccessToken()
+    const patch = (body: Record<string, unknown>) =>
+      app.request('/api/v1/map-config', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify(body),
+      })
+
+    const basemaps = [
+      { id: 'outdoors', name: 'Lereng', isDefault: true },
+      { id: 'satellite-streets', name: 'Satelit', isDefault: false },
+    ]
+    const okRes = await patch({ basemaps })
+    expect(okRes.status).toBe(200)
+    expect(((await okRes.json()) as { data: { basemaps: unknown } }).data.basemaps).toEqual(basemaps)
+
+    // id yang tidak dikenal kedua klien akan diam-diam jatuh ke style lain di web → wajib ditolak
+    expect((await patch({ basemaps: [{ id: 'drone', name: 'Drone', isDefault: true }] })).status).toBe(400)
+    expect(
+      (
+        await patch({
+          basemaps: [
+            {
+              id: 'streets',
+              name: 'Jalan',
+              isDefault: true,
+              styleUrl: 'mapbox://styles/mapbox/streets-v12',
+            },
+          ],
+        })
+      ).status
+    ).toBe(400)
+    expect(
+      (
+        await patch({
+          basemaps: [
+            { id: 'streets', name: 'Jalan', isDefault: true },
+            { id: 'streets', name: 'Jalan 2', isDefault: false },
+          ],
+        })
+      ).status
+    ).toBe(400)
+  })
+
+  test('PATCH /api/v1/map-config menolak input tidak valid via Zod (400)', async () => {
     const adminToken = await adminAccessToken()
 
     const badCoordRes = await app.request('/api/v1/map-config', {
@@ -131,16 +154,6 @@ describe('Chapter 7 — Server-Driven 3D Map Config (Opsi A -> Opsi B), Presets 
       body: JSON.stringify({ center: [250, -7.22], pitch: 120 }),
     })
     expect(badCoordRes.status).toBe(400)
-
-    const traversalRes = await app.request('/api/v1/map-config', {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${adminToken}`,
-      },
-      body: JSON.stringify({ orthophotoPmtilesKey: 'pmtiles/../../etc/passwd' }),
-    })
-    expect(traversalRes.status).toBe(400)
   })
 
   test('Admin dapat membuat & menghapus preset overlay serta memperbarui metadata layer spasial', async () => {

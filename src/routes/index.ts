@@ -7,7 +7,6 @@ import { layerRoutes } from './layer.routes'
 import { mapConfigRoutes } from './mapConfig.routes'
 import { participatoryRoutes } from './participatory.routes'
 import { priorityRoutes } from './priority.routes'
-import { rasterTileRoutes } from './rasterTile.routes'
 import { reportRoutes } from './report.routes'
 import { storageRoutes } from './storage.routes'
 import { summaryRoutes } from './summary.routes'
@@ -23,7 +22,6 @@ apiRoutes.route('/auth', authRoutes)
 apiRoutes.route('/map-config', mapConfigRoutes)
 apiRoutes.route('/layers', layerRoutes)
 apiRoutes.route('/tiles', tileRoutes)
-apiRoutes.route('/raster-tiles', rasterTileRoutes)
 apiRoutes.route('/reports', reportRoutes)
 apiRoutes.route('/water-sources', waterSourceRoutes)
 apiRoutes.route('/participatory', participatoryRoutes)

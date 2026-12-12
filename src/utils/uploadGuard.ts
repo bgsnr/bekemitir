@@ -28,6 +28,14 @@ export function isValidImageMagicBytes(buf: Uint8Array): boolean {
   return false
 }
 
+/** Jenis gambar (MIME & ekstensi file) dari magic bytes; null bila bukan JPEG / PNG / WebP. */
+export function detectMimeAndExt(bytes: Uint8Array): { mime: string; ext: string } | null {
+  if (!isValidImageMagicBytes(bytes)) return null
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return { mime: 'image/jpeg', ext: 'jpg' }
+  if (bytes[0] === 0x89 && bytes[1] === 0x50) return { mime: 'image/png', ext: 'png' }
+  return { mime: 'image/webp', ext: 'webp' }
+}
+
 /**
  * Memastikan storage key foto berada di folder milik user (`photos/<userId>/<uuid>.<ext>`).
  * Admin boleh merujuk foto milik siapa pun.

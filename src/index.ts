@@ -35,7 +35,6 @@ app.use('/api/v1/*', async (c, next) => {
   const path = c.req.path
   if (
     path.startsWith('/api/v1/tiles/') ||
-    path.startsWith('/api/v1/raster-tiles/') ||
     path.startsWith('/api/v1/storage/')
   ) {
     return tilesRateLimiter(c, next)

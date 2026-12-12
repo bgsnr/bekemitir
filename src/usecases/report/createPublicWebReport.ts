@@ -3,16 +3,9 @@ import type { DroughtSeverity, JenisKondisi } from '../../entities/report'
 import { withPgRls } from '../../infrastructure/database/client'
 import { putObject } from '../../infrastructure/storage/objectStorage'
 import { refreshReportSummaries } from '../../repositories/report.repository'
-import { isValidImageMagicBytes } from '../../utils/uploadGuard'
+import { detectMimeAndExt } from '../../utils/uploadGuard'
 
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024
-
-function detectMimeAndExt(bytes: Uint8Array): { mime: string; ext: string } | null {
-  if (!isValidImageMagicBytes(bytes)) return null
-  if (bytes[0] === 0xff && bytes[1] === 0xd8) return { mime: 'image/jpeg', ext: 'jpg' }
-  if (bytes[0] === 0x89 && bytes[1] === 0x50) return { mime: 'image/png', ext: 'png' }
-  return { mime: 'image/webp', ext: 'webp' }
-}
 
 /** Mengunggah foto bukti laporan warga dari WebGIS publik (tertutup bagi publik sampai diverifikasi admin). */
 export async function uploadPublicWebReportPhoto(

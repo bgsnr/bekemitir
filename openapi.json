@@ -22,11 +22,11 @@
     },
     {
       "name": "MapConfig",
-      "description": "Konfigurasi Peta 3D Server-Driven (Opsi A default Mapbox 3D Terrain -> upgrade Opsi B Drone PMTiles), grup layer, preset multi-layer overlay, & design tokens bersama"
+      "description": "Konfigurasi Peta 3D Server-Driven (terrain DEM eksternal), grup layer, preset multi-layer overlay, & design tokens bersama"
     },
     {
       "name": "Layers",
-      "description": "Katalog layer spasial dinamis (Vector MVT & Raster PMTiles)"
+      "description": "Katalog layer spasial dinamis (Vector MVT)"
     },
     {
       "name": "Tiles",
@@ -185,8 +185,8 @@
           "slug",
           "name",
           "description",
-          "layerType",
           "geometryType",
+          "tileUrlTemplate",
           "minZoom",
           "maxZoom",
           "bbox",
@@ -212,13 +212,6 @@
           "description": {
             "type": "string"
           },
-          "layerType": {
-            "type": "string",
-            "enum": [
-              "vector_mvt",
-              "raster_pmtiles"
-            ]
-          },
           "geometryType": {
             "type": "string",
             "enum": [
@@ -226,35 +219,12 @@
               "LineString",
               "Polygon",
               "MultiPolygon",
-              "Geometry",
-              "Raster"
-            ]
-          },
-          "pmtilesKey": {
-            "type": [
-              "string",
-              "null"
+              "Geometry"
             ]
           },
           "tileUrlTemplate": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "/api/v1/tiles/batas-dusun-kemitir/{z}/{x}/{y}.mvt"
-          },
-          "rasterTileUrlTemplate": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "/api/v1/raster-tiles/orthofoto-rgb-kemitir/{z}/{x}/{y}.webp"
-          },
-          "pmtilesUrl": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string",
+            "example": "/api/v1/tiles/batas-dusun-kemitir/{z}/{x}/{y}.mvt?v=1796972319991"
           },
           "minZoom": {
             "type": "integer",
@@ -284,7 +254,34 @@
           },
           "styleConfig": {
             "type": "object",
-            "additionalProperties": true
+            "additionalProperties": true,
+            "description": "Gaya tampilan untuk klien. outlineOnly (boolean): poligon digambar sebagai garis batas (tanpa isian kecuali fillColors); strokeColor, strokeWidth, strokeDasharray (array angka): gaya garis; labelProp: nama atribut fitur untuk label; fillColors (objek nilai labelProp -> warna): isian tipis per fitur.",
+            "example": {
+              "outlineOnly": true,
+              "strokeColor": "#ffffff",
+              "strokeWidth": 2.5,
+              "labelProp": "nama_dusun",
+              "fillColors": {
+                "Dusun Kemitir": "#facc15",
+                "Dusun Ngoho": "#22c55e"
+              }
+            }
+          },
+          "analysisRole": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "ancaman",
+              "keterpaparan",
+              "kerentanan",
+              "kapasitas",
+              "risiko",
+              null
+            ],
+            "description": "Komponen rumus risiko kekeringan. Klien menaruh layer selain \"risiko\" di bagian \"Detail analisis\"; null = bukan layer analisis.",
+            "example": "risiko"
           },
           "isPublic": {
             "type": "boolean",
@@ -1543,7 +1540,7 @@
         "tags": [
           "Layers"
         ],
-        "summary": "Daftar seluruh layer spasial (Vector MVT & Raster PMTiles)",
+        "summary": "Daftar seluruh layer spasial (Vector MVT)",
         "responses": {
           "200": {
             "description": "Katalog layer spasial",
@@ -1801,90 +1798,6 @@
           },
           "413": {
             "description": "File lebih dari 10 MB"
-          }
-        }
-      }
-    },
-    "/api/v1/layers/register-pmtiles": {
-      "post": {
-        "tags": [
-          "Layers"
-        ],
-        "summary": "Daftarkan atau perbarui layer raster PMTiles Geodesi Opsi B (Khusus Admin)",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "cookieAuth": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "slug",
-                  "name",
-                  "pmtilesKey"
-                ],
-                "properties": {
-                  "slug": {
-                    "type": "string",
-                    "example": "orthofoto-rgb-kemitir"
-                  },
-                  "name": {
-                    "type": "string",
-                    "example": "Orthofoto Drone Desa Kemitir (RGB)"
-                  },
-                  "pmtilesKey": {
-                    "type": "string",
-                    "example": "pmtiles/orthofoto-rgb-kemitir.pmtiles"
-                  },
-                  "groupCode": {
-                    "type": "string",
-                    "example": "peta_dasar"
-                  },
-                  "layerCode": {
-                    "type": "string",
-                    "example": "L-06"
-                  },
-                  "defaultOpacity": {
-                    "type": "number",
-                    "example": 1
-                  },
-                  "minZoom": {
-                    "type": "integer",
-                    "example": 12
-                  },
-                  "maxZoom": {
-                    "type": "integer",
-                    "example": 18
-                  },
-                  "tileFormat": {
-                    "type": "string",
-                    "enum": [
-                      "webp",
-                      "png",
-                      "jpg"
-                    ]
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Layer raster PMTiles berhasil didaftarkan"
-          },
-          "400": {
-            "description": "Validasi gagal / path traversal ditolak"
-          },
-          "403": {
-            "description": "Hanya Admin"
           }
         }
       }
@@ -2663,7 +2576,7 @@
         "tags": [
           "MapConfig"
         ],
-        "summary": "Ambil konfigurasi Peta 3D (Opsi A/B), basemap, orthofoto, grup layer, preset multi-layer, dan design tokens bersama",
+        "summary": "Ambil konfigurasi Peta 3D (terrain DEM eksternal), basemap, grup layer, preset multi-layer, dan design tokens bersama",
         "responses": {
           "200": {
             "description": "Konfigurasi peta 3D & design system Kemitir Tangguh Bencana"
@@ -2674,7 +2587,7 @@
         "tags": [
           "MapConfig"
         ],
-        "summary": "Perbarui konfigurasi Peta 3D / transisi live Opsi A -> Opsi B Drone PMTiles (Khusus Admin)",
+        "summary": "Perbarui kamera, terrain DEM eksternal, atau basemap Peta 3D (Khusus Admin)",
         "security": [
           {
             "bearerAuth": []
@@ -2724,22 +2637,10 @@
                     "type": "string",
                     "enum": [
                       "external_dem",
-                      "pmtiles_dtm",
                       "off"
                     ],
-                    "example": "external_dem"
-                  },
-                  "terrainUrl": {
-                    "type": "string",
-                    "example": "mapbox://mapbox.mapbox-terrain-dem-v1"
-                  },
-                  "terrainEncoding": {
-                    "type": "string",
-                    "enum": [
-                      "terrarium",
-                      "mapbox"
-                    ],
-                    "example": "mapbox"
+                    "example": "external_dem",
+                    "description": "Nyala/mati terrain 3D. Sumber DEM tidak diatur backend: web memakai AWS Terrarium, app memakai Mapbox Terrain DEM."
                   },
                   "terrainExaggeration": {
                     "type": "number",
@@ -2747,18 +2648,39 @@
                     "maximum": 3,
                     "example": 1.4
                   },
-                  "orthophotoPmtilesKey": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "example": "pmtiles/orthofoto-kemitir-2026.pmtiles"
-                  },
-                  "orthophotoOpacity": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 1,
-                    "example": 1
+                  "basemaps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 3,
+                    "description": "Daftar basemap netral provider (urutan = urutan tampil). Klien memetakan `id` ke providernya: web → MapLibre (Esri/Carto), app → style Mapbox. id tidak boleh ganda.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "name",
+                        "isDefault"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "enum": [
+                            "satellite-streets",
+                            "outdoors",
+                            "streets"
+                          ]
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 2,
+                          "maxLength": 120,
+                          "example": "Satelit & Nama Desa"
+                        },
+                        "isDefault": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -2893,75 +2815,6 @@
           },
           "404": {
             "description": "Preset tidak ditemukan"
-          }
-        }
-      }
-    },
-    "/api/v1/raster-tiles/{layerSlug}/{z}/{x}/{y}.{ext}": {
-      "get": {
-        "tags": [
-          "Tiles"
-        ],
-        "summary": "Sajikan tile raster HTTPS XYZ (.webp/.png) dari arsip tunggal .pmtiles (Opsi B)",
-        "parameters": [
-          {
-            "name": "layerSlug",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "z",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
-            "name": "x",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
-            "name": "y",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
-            "name": "ext",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "webp",
-                "png",
-                "jpg"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Binary raster tile (image/webp atau image/png)"
-          },
-          "204": {
-            "description": "Tile kosong / di luar cakupan arsip"
-          },
-          "304": {
-            "description": "Not Modified (ETag cocok)"
-          },
-          "404": {
-            "description": "Layer atau arsip PMTiles tidak ditemukan"
           }
         }
       }

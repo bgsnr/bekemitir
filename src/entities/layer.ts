@@ -1,16 +1,16 @@
 import type { GeoJsonGeometry } from '../utils/geojson'
 
-export type LayerType = 'vector_mvt' | 'raster_pmtiles'
-
 export type LayerGeometryType =
   | 'Point'
   | 'LineString'
   | 'Polygon'
   | 'MultiPolygon'
   | 'Geometry'
-  | 'Raster'
 
 export type BBox = [number, number, number, number]
+
+/** Komponen rumus risiko kekeringan (kolom spatial_layers.analysis_role). */
+export type LayerAnalysisRole = 'ancaman' | 'keterpaparan' | 'kerentanan' | 'kapasitas' | 'risiko'
 
 /** Katalog layer spasial (tabel spatial_layers) beserta URL tile siap pakai untuk klien. */
 export interface SpatialLayerRecord {
@@ -23,16 +23,13 @@ export interface SpatialLayerRecord {
   displayOrder: number
   defaultOpacity: number
   metadata: Record<string, unknown>
-  layerType: LayerType
   geometryType: LayerGeometryType
-  pmtilesKey: string | null
-  tileUrlTemplate: string | null
-  rasterTileUrlTemplate: string | null
-  pmtilesUrl: string | null
+  tileUrlTemplate: string
   minZoom: number
   maxZoom: number
   bbox: BBox
   styleConfig: Record<string, unknown>
+  analysisRole: LayerAnalysisRole | null
   isPublic: boolean
   featureCount: number
   updatedAt: string
@@ -48,23 +45,6 @@ export interface UpdateLayerPatch {
   defaultOpacity?: number
   metadata?: Record<string, unknown>
   styleConfig?: Record<string, unknown>
-  isPublic?: boolean
-}
-
-export interface RegisterPmTilesLayerInput {
-  slug: string
-  name: string
-  description?: string
-  pmtilesKey: string
-  groupCode?: string
-  layerCode?: string
-  displayOrder?: number
-  defaultOpacity?: number
-  minZoom?: number
-  maxZoom?: number
-  bbox?: BBox
-  tileFormat?: 'webp' | 'png' | 'jpg'
-  metadata?: Record<string, unknown>
   isPublic?: boolean
 }
 

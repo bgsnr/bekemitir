@@ -13,8 +13,8 @@ import { zodErrorHook } from '../validators/zodErrorHook'
 const factory = createFactory()
 
 /**
- * GET /map-config — publik bagi WebGIS & Android: 3D Terrain (Opsi A/B), basemap,
- * orthofoto drone (jika aktif), grup layer, preset multi-layer, dan design tokens.
+ * GET /map-config — publik bagi WebGIS & Android: 3D Terrain (DEM eksternal), basemap,
+ * grup layer, preset multi-layer, dan design tokens.
  */
 export const getConfig = factory.createHandlers(async (c) => {
   const payload = await getMapConfig(getRlsFromContext(c))
@@ -22,7 +22,7 @@ export const getConfig = factory.createHandlers(async (c) => {
   return ok(c, payload)
 })
 
-/** PATCH /map-config (admin) — ganti mode terrain (Opsi A → B) atau pasang orthofoto secara live. */
+/** PATCH /map-config (admin) — ubah kamera, terrain DEM eksternal, atau basemap secara live. */
 export const patchConfig = factory.createHandlers(
   zValidator('json', updateMapConfigSchema, zodErrorHook),
   async (c) => {

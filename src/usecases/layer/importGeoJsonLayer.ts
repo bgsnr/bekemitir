@@ -6,7 +6,6 @@ import type {
   SpatialLayerRecord,
   VectorFeatureInput,
 } from '../../entities/layer'
-import { invalidateRasterLayerMetaCache } from '../../infrastructure/cache/rasterLayerCache'
 import { invalidateTileCacheForLayer } from '../../infrastructure/cache/tileCache'
 import { withPgRls } from '../../infrastructure/database/client'
 import { upsertVectorLayer } from '../../repositories/layer.repository'
@@ -146,6 +145,5 @@ export async function importGeoJsonLayer(
   })
 
   invalidateTileCacheForLayer(layer.slug)
-  invalidateRasterLayerMetaCache(layer.slug) // slug ini mungkin sebelumnya layer raster
   return { status: 'ok', layer }
 }

@@ -5,15 +5,10 @@ import { deleteLayer } from '../usecases/layer/deleteLayer'
 import { getLayerBySlug } from '../usecases/layer/getLayer'
 import { importGeoJsonLayer } from '../usecases/layer/importGeoJsonLayer'
 import { listLayers } from '../usecases/layer/listLayers'
-import { registerPmTilesLayer } from '../usecases/layer/registerPmTilesLayer'
 import { updateLayer } from '../usecases/layer/updateLayer'
 import { fail, ok } from '../utils/response'
 import { UUID_REGEX } from '../validators/common.validator'
-import {
-  importGeoJsonSchema,
-  registerPmTilesSchema,
-  updateLayerSchema,
-} from '../validators/layer.validator'
+import { importGeoJsonSchema, updateLayerSchema } from '../validators/layer.validator'
 import { zodErrorHook } from '../validators/zodErrorHook'
 
 const factory = createFactory()
@@ -27,18 +22,6 @@ export const postImportGeoJson = factory.createHandlers(
       return fail(c, 'INVALID_GEOMETRY', result.message, 400)
     }
     return ok(c, { layer: result.layer }, undefined, 201)
-  }
-)
-
-/** POST /layers/register-pmtiles (admin) — daftarkan arsip raster PMTiles Opsi B. */
-export const postRegisterPmTiles = factory.createHandlers(
-  zValidator('json', registerPmTilesSchema, zodErrorHook),
-  async (c) => {
-    const result = await registerPmTilesLayer(c.req.valid('json'), getRlsFromContext(c))
-    if (result.status === 'invalid_zoom_range') {
-      return fail(c, 'VALIDATION_ERROR', 'minZoom tidak boleh lebih besar dari maxZoom.', 400)
-    }
-    return ok(c, { layer: result.layer, archiveDetected: result.archiveDetected }, undefined, 201)
   }
 )
 

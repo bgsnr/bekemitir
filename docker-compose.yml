@@ -25,7 +25,7 @@ services:
       timeout: 5s
       retries: 10
 
-  # Object storage S3-compatible (foto laporan & arsip .pmtiles). Hanya diakses backend lewat
+  # Object storage S3-compatible (foto laporan & sampul artikel). Hanya diakses backend lewat
   # jaringan Docker; port dibuka ke 127.0.0.1 saja (untuk `bun run dev` di host & console admin).
   # Kredensial = S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY di .env (wajib diganti di server).
   rustfs:
@@ -105,22 +105,6 @@ services:
     ports:
       - "3000:3000"
     command: ["bun", "run", "src/index.ts"]
-
-  # Alat konversi offline GeoTIFF (.tif) Tim Geodesi -> 1 file .pmtiles (on-demand, tidak ikut menyala saat up -d db)
-  # Taruh file .tif di ./data/raw/ lalu jalankan:
-  #   docker compose --profile tools run --rm raster-tools rgb "/work/raw/Orthomosaik final rgb 1.tif" --slug orthofoto-rgb-kemitir
-  # Hasil ada di ./uploads/pmtiles/; unggah ke RustFS dengan:
-  #   bun run storage:put uploads/pmtiles/orthofoto-rgb-kemitir.pmtiles
-  raster-tools:
-    build:
-      context: .
-      dockerfile: Dockerfile.raster-tools
-    container_name: bekemitir-raster-tools
-    profiles: ["tools"]
-    volumes:
-      - ./data/raw:/work/raw:ro
-      - ./uploads/pmtiles:/work/pmtiles
-      - ./scripts:/app/scripts:ro
 
 volumes:
   pgdata:

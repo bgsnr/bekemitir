@@ -1,22 +1,11 @@
 import { z } from 'zod'
+import { BASEMAP_IDS } from '../entities/mapConfig'
 
+// Hanya id yang dikenal kedua klien; URL style/tile tidak diterima karena tiap klien punya provider sendiri
 const basemapItemSchema = z
   .object({
-    id: z.string().min(1).max(64).regex(/^[a-z0-9-]+$/),
+    id: z.enum(BASEMAP_IDS),
     name: z.string().min(2).max(120),
-    type: z.enum(['raster', 'vector']),
-    tiles: z.array(z.string().url()).min(1).max(4).optional(),
-    styleUrl: z
-      .string()
-      .min(8)
-      .max(500)
-      .refine(
-        (v) => v.startsWith('https://') || v.startsWith('mapbox://'),
-        'styleUrl harus berawalan https:// atau mapbox://'
-      )
-      .optional(),
-    tileSize: z.number().int().min(128).max(1024).optional(),
-    attribution: z.string().max(300),
     isDefault: z.boolean(),
   })
   .strict()
@@ -29,27 +18,18 @@ export const updateMapConfigSchema = z
     zoom: z.number().min(0).max(22).optional(),
     pitch: z.number().min(0).max(85).optional(),
     bearing: z.number().min(-180).max(360).optional(),
-    terrainMode: z.enum(['external_dem', 'pmtiles_dtm', 'off']).optional(),
-    terrainUrl: z
-      .string()
-      .min(3)
-      .max(500)
-      .refine((v) => !v.includes('..'), 'terrainUrl tidak boleh mengandung path traversal.')
-      .optional(),
-    terrainEncoding: z.enum(['terrarium', 'mapbox']).optional(),
+    // Sumber DEM tidak diatur di sini: tiap klien memakai providernya sendiri (web Terrarium, app Mapbox)
+    terrainMode: z.enum(['external_dem', 'off']).optional(),
     terrainExaggeration: z.number().min(0.5).max(3.0).optional(),
-    orthophotoPmtilesKey: z
-      .string()
-      .min(3)
-      .max(255)
+    basemaps: z
+      .array(basemapItemSchema)
+      .min(1)
+      .max(BASEMAP_IDS.length)
       .refine(
-        (v) => !v.includes('..') && (v.startsWith('pmtiles/') || v.startsWith('https://')),
-        'orthophotoPmtilesKey harus berawalan "pmtiles/" atau URL https://'
+        (items) => new Set(items.map((b) => b.id)).size === items.length,
+        'id basemap tidak boleh ganda.'
       )
-      .nullable()
       .optional(),
-    orthophotoOpacity: z.number().min(0).max(1).optional(),
-    basemaps: z.array(basemapItemSchema).min(1).max(8).optional(),
   })
   .strict()
 

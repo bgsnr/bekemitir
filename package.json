@@ -8,7 +8,6 @@
     "seed:articles": "bun run src/infrastructure/database/seedArticles.ts",
     "seed:gis": "bun run src/infrastructure/database/seedGisKemitir.ts",
     "storage:init": "bun run src/infrastructure/storage/storageCli.ts init",
-    "storage:put": "bun run src/infrastructure/storage/storageCli.ts put",
     "openapi": "bun run src/openapi/generate.ts",
     "typecheck": "bunx tsc --noEmit",
     "test": "bun test"
@@ -17,7 +16,6 @@
     "@hono/zod-validator": "^0.9.1",
     "aws4fetch": "^1.0.20",
     "hono": "^4.13.13",
-    "pmtiles": "^4.5.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

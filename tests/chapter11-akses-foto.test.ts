@@ -94,12 +94,11 @@ describe('Chapter 11 — Hak lihat link foto mengikuti status laporannya', () =>
     expect(await openPhoto(key, pemilik)).toBe(200)
   })
 
-  test('arsip pmtiles tetap publik dengan cache panjang', async () => {
+  test('file di luar folder photos/ tidak bisa dibuka lewat /storage', async () => {
     const key = 'pmtiles/uji-publik.pmtiles'
     await putObject(key, PNG)
     createdKeys.push(key)
-    const res = await app.request(`/api/v1/storage/${key}`)
-    expect(res.status).toBe(200)
-    expect(res.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable')
+    expect(await openPhoto(key)).toBe(403)
+    expect(await openPhoto(key, await adminAuth())).toBe(403)
   })
 })

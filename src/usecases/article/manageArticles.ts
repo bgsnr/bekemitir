@@ -9,16 +9,9 @@ import {
   updateArticleAdmin,
   type AdminArticleDetail,
 } from '../../repositories/article.repository'
-import { isValidImageMagicBytes } from '../../utils/uploadGuard'
+import { detectMimeAndExt } from '../../utils/uploadGuard'
 
 const MAX_COVER_BYTES = 10 * 1024 * 1024
-
-function detectMimeAndExt(bytes: Uint8Array): { mime: string; ext: string } | null {
-  if (!isValidImageMagicBytes(bytes)) return null
-  if (bytes[0] === 0xff && bytes[1] === 0xd8) return { mime: 'image/jpeg', ext: 'jpg' }
-  if (bytes[0] === 0x89 && bytes[1] === 0x50) return { mime: 'image/png', ext: 'png' }
-  return { mime: 'image/webp', ext: 'webp' }
-}
 
 export async function listArticlesForAdmin(rls: RlsContext): Promise<AdminArticleDetail[]> {
   return withPgRls(rls, (tx) => findAllArticlesAdmin(tx))

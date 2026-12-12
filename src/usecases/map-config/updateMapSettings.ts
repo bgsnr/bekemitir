@@ -1,6 +1,5 @@
 import type { RlsContext } from '../../entities/auth'
 import type { MapConfigPayload, UpdateMapSettingsPatch } from '../../entities/mapConfig'
-import { invalidateMapSettingsCache } from '../../infrastructure/cache/mapSettingsCache'
 import { withPgRls } from '../../infrastructure/database/client'
 import {
   ensureDefaultMapSettings,
@@ -8,10 +7,7 @@ import {
 } from '../../repositories/mapSettings.repository'
 import { getMapConfig } from './getMapConfig'
 
-/**
- * Memperbarui konfigurasi Peta 3D (Khusus Admin) — memungkinkan transisi live
- * dari Opsi A (external_dem) ke Opsi B (pmtiles_dtm + orthophoto drone di storage).
- */
+/** Memperbarui konfigurasi Peta 3D (Khusus Admin): kamera, terrain DEM eksternal, basemap. */
 export async function updateMapSettings(
   patch: UpdateMapSettingsPatch,
   rls: RlsContext
@@ -25,6 +21,5 @@ export async function updateMapSettings(
     await updateMapSettingsRow(tx, patch, rls.userId)
   })
 
-  invalidateMapSettingsCache()
   return getMapConfig(rls)
 }

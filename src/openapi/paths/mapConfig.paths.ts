@@ -4,7 +4,7 @@ export const mapConfigPaths = {
     get: {
       tags: ['MapConfig'],
       summary:
-        'Ambil konfigurasi Peta 3D (Opsi A/B), basemap, orthofoto, grup layer, preset multi-layer, dan design tokens bersama',
+        'Ambil konfigurasi Peta 3D (terrain DEM eksternal), basemap, grup layer, preset multi-layer, dan design tokens bersama',
       responses: {
         '200': {
           description: 'Konfigurasi peta 3D & design system Kemitir Tangguh Bencana',
@@ -14,7 +14,7 @@ export const mapConfigPaths = {
     patch: {
       tags: ['MapConfig'],
       summary:
-        'Perbarui konfigurasi Peta 3D / transisi live Opsi A -> Opsi B Drone PMTiles (Khusus Admin)',
+        'Perbarui kamera, terrain DEM eksternal, atau basemap Peta 3D (Khusus Admin)',
       security: [{ bearerAuth: [] }, { cookieAuth: [] }],
       requestBody: {
         required: true,
@@ -35,24 +35,29 @@ export const mapConfigPaths = {
                 bearing: { type: 'number', minimum: -180, maximum: 360, example: 0 },
                 terrainMode: {
                   type: 'string',
-                  enum: ['external_dem', 'pmtiles_dtm', 'off'],
+                  enum: ['external_dem', 'off'],
                   example: 'external_dem',
-                },
-                terrainUrl: {
-                  type: 'string',
-                  example: 'mapbox://mapbox.mapbox-terrain-dem-v1',
-                },
-                terrainEncoding: {
-                  type: 'string',
-                  enum: ['terrarium', 'mapbox'],
-                  example: 'mapbox',
+                  description:
+                    'Nyala/mati terrain 3D. Sumber DEM tidak diatur backend: web memakai AWS Terrarium, app memakai Mapbox Terrain DEM.',
                 },
                 terrainExaggeration: { type: 'number', minimum: 0.5, maximum: 3.0, example: 1.4 },
-                orthophotoPmtilesKey: {
-                  type: ['string', 'null'],
-                  example: 'pmtiles/orthofoto-kemitir-2026.pmtiles',
+                basemaps: {
+                  type: 'array',
+                  minItems: 1,
+                  maxItems: 3,
+                  description:
+                    'Daftar basemap netral provider (urutan = urutan tampil). Klien memetakan `id` ke providernya: web → MapLibre (Esri/Carto), app → style Mapbox. id tidak boleh ganda.',
+                  items: {
+                    type: 'object',
+                    required: ['id', 'name', 'isDefault'],
+                    additionalProperties: false,
+                    properties: {
+                      id: { type: 'string', enum: ['satellite-streets', 'outdoors', 'streets'] },
+                      name: { type: 'string', minLength: 2, maxLength: 120, example: 'Satelit & Nama Desa' },
+                      isDefault: { type: 'boolean' },
+                    },
+                  },
                 },
-                orthophotoOpacity: { type: 'number', minimum: 0, maximum: 1, example: 1.0 },
               },
             },
           },

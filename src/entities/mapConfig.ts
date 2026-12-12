@@ -1,16 +1,18 @@
 import type { DesignTokens } from '../utils/designTokens'
 
-export type TerrainMode = 'external_dem' | 'pmtiles_dtm' | 'off'
-export type TerrainEncoding = 'terrarium' | 'mapbox'
+export type TerrainMode = 'external_dem' | 'off'
 
+export const BASEMAP_IDS = ['satellite-streets', 'outdoors', 'streets'] as const
+export type BasemapId = (typeof BASEMAP_IDS)[number]
+
+/**
+ * Basemap netral provider: backend hanya menentukan jenis, nama, urutan, dan default.
+ * Tiap klien memetakan `id` ke providernya sendiri (web: MapLibre + Esri/Carto, app: style Mapbox),
+ * jadi jenis baru harus ditambahkan di sini dan di kedua klien sekaligus.
+ */
 export interface BasemapItem {
-  id: string
+  id: BasemapId
   name: string
-  type: 'raster' | 'vector'
-  tiles?: string[]
-  styleUrl?: string
-  tileSize?: number
-  attribution: string
   isDefault: boolean
 }
 
@@ -46,22 +48,11 @@ export interface MapConfigPayload {
     pitch: number
     bearing: number
   }
+  /** Netral provider: hanya nyala/mati & skala; sumber DEM dipilih tiap klien (web Terrarium, app Mapbox). */
   terrain: {
     enabled: boolean
     mode: TerrainMode
-    type: 'raster-dem'
-    url: string | null
-    tileUrlTemplate: string | null
-    encoding: TerrainEncoding
-    tileSize: number
     exaggeration: number
-  }
-  orthophoto: {
-    enabled: boolean
-    pmtilesKey: string | null
-    pmtilesUrl: string | null
-    tileUrlTemplate: string | null
-    opacity: number
   }
   basemaps: BasemapItem[]
   layerGroups: LayerGroupRecord[]
@@ -76,11 +67,7 @@ export interface UpdateMapSettingsPatch {
   pitch?: number
   bearing?: number
   terrainMode?: TerrainMode
-  terrainUrl?: string
-  terrainEncoding?: TerrainEncoding
   terrainExaggeration?: number
-  orthophotoPmtilesKey?: string | null
-  orthophotoOpacity?: number
   basemaps?: BasemapItem[]
 }
 

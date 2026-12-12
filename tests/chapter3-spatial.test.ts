@@ -68,7 +68,9 @@ describe('Chapter 3 — Web Mercator Tile Math O(1) & MVT PostGIS ST_AsMVT', () 
 
     const layers = await listLayers()
     expect(layers.length).toBe(1)
-    expect(layers[0].tileUrlTemplate).toBe('/api/v1/tiles/batas-dusun-kemitir/{z}/{x}/{y}.mvt')
+    expect(layers[0].tileUrlTemplate).toMatch(
+      /^\/api\/v1\/tiles\/batas-dusun-kemitir\/\{z\}\/\{x\}\/\{y\}\.mvt\?v=\d+$/
+    )
 
     const updated = await updateLayer(
       SEED_IDS.dusunLayerId,

@@ -33,13 +33,6 @@ INSERT INTO overlay_presets (slug, name, description, layers_config, is_public) 
     'Overlay titik sumber air dengan zona jangkauan dan area yang belum terlayani.',
     '[{"layerSlug":"area-tidak-terlayani","opacity":0.60,"order":1},{"layerSlug":"zona-jangkauan-air","opacity":0.55,"order":2},{"layerSlug":"sumber-air","opacity":1.0,"order":3}]'::jsonb,
     true
-  ),
-  (
-    'peta-dasar-drone',
-    'Peta Dasar Drone + Batas Dusun + Laporan Warga',
-    'Menampilkan citra orthofoto drone Desa Kemitir (Opsi B) di bawah batas administrasi dan titik laporan warga terverifikasi.',
-    '[{"layerSlug":"orthofoto-rgb-kemitir","opacity":1.0,"order":1},{"layerSlug":"batas-dusun-kemitir","opacity":0.7,"order":2},{"layerSlug":"laporan","opacity":1.0,"order":3}]'::jsonb,
-    true
   );
 
 -- RLS: publik hanya preset is_public; admin semua

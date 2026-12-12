@@ -7,7 +7,7 @@ import { listOverlayPresets } from '../../repositories/overlayPreset.repository'
 import { buildMapConfigPayload } from './buildMapConfigPayload'
 
 /**
- * Mengambil konfigurasi lengkap Peta 3D (Opsi A default / Opsi B), grup layer,
+ * Mengambil konfigurasi lengkap Peta 3D (terrain DEM eksternal), grup layer,
  * preset multi-layer overlay, dan design tokens bersama.
  */
 export async function getMapConfig(

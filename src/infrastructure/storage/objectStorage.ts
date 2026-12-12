@@ -4,11 +4,11 @@ import { dirname, resolve } from 'node:path'
 import { config } from '../../config/env'
 
 /**
- * Penyimpanan objek (foto laporan, arsip .pmtiles) dengan dua backend:
+ * Penyimpanan objek (foto laporan) dengan dua backend:
  * - S3-compatible (RustFS self-hosted; juga R2/AWS S3) bila S3_ENDPOINT + kredensial diisi;
  * - folder LOCAL_UPLOAD_DIR bila tidak (dev tanpa RustFS & bun test).
  * Hanya backend yang mengakses storage; klien membaca lewat GET /api/v1/storage/* dan
- * /api/v1/raster-tiles, mengunggah foto lewat PUT /api/v1/reports/photo-upload.
+ * mengunggah foto lewat PUT /api/v1/reports/photo-upload.
  */
 
 /** Rentang byte inklusif seperti header HTTP Range; end kosong = sampai akhir file. */
@@ -56,7 +56,6 @@ export function contentTypeForKey(key: string): string {
   if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg'
   if (lower.endsWith('.png')) return 'image/png'
   if (lower.endsWith('.webp')) return 'image/webp'
-  if (lower.endsWith('.pmtiles')) return 'application/vnd.pmtiles'
   return 'application/octet-stream'
 }
 
@@ -88,7 +87,7 @@ export async function putObject(key: string, data: Uint8Array<ArrayBuffer> | Blo
     method: 'PUT',
     headers: {
       'Content-Type': contentTypeForKey(key),
-      // Payload tidak di-hash agar file besar (.pmtiles) bisa di-stream tanpa dibaca dua kali
+      // Payload tidak di-hash agar body di-stream tanpa dibaca dua kali
       'X-Amz-Content-Sha256': 'UNSIGNED-PAYLOAD',
     },
     body: data,
@@ -96,14 +95,6 @@ export async function putObject(key: string, data: Uint8Array<ArrayBuffer> | Blo
   if (!res.ok) {
     throw new Error(`Gagal menyimpan objek "${key}" (HTTP ${res.status}).`)
   }
-}
-
-export async function objectExists(key: string): Promise<boolean> {
-  if (!config.isS3Configured) {
-    return Bun.file(getLocalStoragePath(key)).exists()
-  }
-  const res = await s3().fetch(s3Url(key), { method: 'HEAD' })
-  return res.ok
 }
 
 /**
