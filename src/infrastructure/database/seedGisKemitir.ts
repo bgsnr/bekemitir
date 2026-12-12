@@ -97,7 +97,7 @@ const CURATED_GIS_LAYERS: readonly CuratedGisSpec[] = [
     layerCode: 'L-23',
     displayOrder: 30,
     defaultOpacity: 0.62,
-    styleConfig: { fillColorProp: 'skor', strokeColor: '#10271b' },
+    styleConfig: { fillColorProp: 'kelas', strokeColor: '#10271b' },
     metadata: { sumber: 'Tim GIS & Progeo KKN-T UNDIP 2026', unit: 'SLS BPS Desa Kemitir' },
     analysisRole: 'risiko',
   },
