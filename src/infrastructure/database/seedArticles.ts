@@ -7,7 +7,7 @@ import { SEED_IDS } from './seed'
 /**
  * Artikel contoh (FR-EDU) + foto sampulnya untuk development:
  *   bun run seed            → data awal (admin, dusun, laporan)
- *   bun run seed:articles   → 6 artikel contoh; sampul dari seed-assets/articles/ diunggah ke
+ *   bun run seed:articles   → 3 panduan + 1 draf; sampul dari seed-assets/articles/ diunggah ke
  *                             RustFS (atau folder uploads/ bila S3 tidak diisi) di photos/articles/
  * Idempoten: dijalankan ulang = artikel & foto ditimpa, tidak dobel.
  * Sampul artikel terbit bisa dibuka publik lewat GET /api/v1/storage/photos/articles/<slug>.jpg
@@ -30,31 +30,6 @@ const COVER_WIDTH = 1200
 const COVER_HEIGHT = 675
 
 export const SAMPLE_ARTICLES: readonly SampleArticle[] = [
-  {
-    slug: 'jadwal-dropping-air-bersih-dusun-ngoho',
-    judul: 'Jadwal Penyaluran Air Bersih Dusun Ngoho Pekan Ini',
-    ringkasan:
-      'Pemerintah Desa Kemitir bersama BPBD menyalurkan air bersih ke Dusun Ngoho pada Selasa dan Jumat pekan ini. Siapkan wadah bersih di titik kumpul.',
-    isi: `Menindaklanjuti laporan warga dengan status **Siaga** di wilayah RT 01 hingga RT 04 Dusun Ngoho, Pemerintah Desa Kemitir bersama BPBD Kabupaten Semarang menjadwalkan penyaluran air bersih.
-
-## Jadwal
-- **Selasa** pukul 08.00 s/d 11.00 WIB
-- **Jumat** pukul 08.00 s/d 11.00 WIB
-
-## Titik kumpul
-- Halaman Balai Dusun Ngoho
-- Pertigaan dekat mushola RT 03 RW 03 Dusun Ngoho
-
-## Yang perlu disiapkan warga
-- Jeriken atau ember bersih bertutup, maksimal 4 wadah per KK
-- Antre sesuai urutan kedatangan; lansia dan ibu hamil didahulukan
-
-Bila sumur di rumah Anda mengering di luar jadwal ini, laporkan langsung lewat tombol **Lapor Kekeringan** di WebGIS atau aplikasi warga agar masuk ke prioritas penyaluran berikutnya.`,
-    kategori: 'pengumuman',
-    status: 'terbit',
-    pinned: true,
-    publishedAt: '2026-12-01T07:00:00.000Z',
-  },
   {
     slug: 'mengenal-status-kekeringan-desa',
     judul: 'Mengenal Status Kekeringan: Normal, Waspada, Siaga, dan Awas',
@@ -126,26 +101,6 @@ Tidak ada sinyal? Laporan tetap tersimpan di HP dan akan dikirim otomatis saat k
     status: 'terbit',
     pinned: false,
     publishedAt: '2026-11-20T04:00:00.000Z',
-  },
-  {
-    slug: 'kerja-bakti-membersihkan-embung-desa',
-    judul: 'Warga dan Mahasiswa KKNT Kerja Bakti Membersihkan Embung Desa',
-    ringkasan:
-      'Puluhan warga bersama mahasiswa KKNT membersihkan sedimen dan sampah di embung desa agar daya tampung air meningkat menjelang puncak kemarau.',
-    isi: `Minggu pagi, puluhan warga Desa Kemitir bersama mahasiswa KKNT bergotong royong membersihkan embung desa.
-
-Kegiatan meliputi pengangkatan sedimen di tepi embung, pembersihan sampah plastik, dan perbaikan saluran masuk air. Dengan berkurangnya endapan, daya tampung embung diharapkan meningkat sehingga cadangan air untuk pertanian dan kebutuhan darurat lebih terjaga.
-
-## Rencana lanjutan
-- Pemasangan papan penanda batas aman embung
-- Penanaman pohon penahan erosi di sekitar tanggul
-- Pemantauan ketinggian air embung yang akan ditampilkan di WebGIS desa
-
-Terima kasih kepada seluruh warga yang telah meluangkan waktu dan tenaga.`,
-    kategori: 'berita',
-    status: 'terbit',
-    pinned: false,
-    publishedAt: '2026-11-16T01:30:00.000Z',
   },
   {
     slug: 'rencana-sumur-bor-dusun-kemitir',
