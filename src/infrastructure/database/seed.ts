@@ -22,7 +22,7 @@ export const SEED_WARGA = Object.freeze({
 
 /**
  * Admin seed: login web dengan username + kata sandi. Kata sandi ini publik (repo GitHub), jadi hanya
- * untuk development/test; production memakai SEED_ADMIN_PASSWORD (lihat resolveSeedPasswords).
+ * untuk development/test; production memakai SEED_ADMIN_PASSWORD (lihat resolveSeedAdminPassword).
  */
 export const SEED_ADMIN = Object.freeze({
   username: 'admin',
@@ -154,28 +154,33 @@ const SAMPLE_REPORTS = [
  * Dapat dipanggil berulang kali tanpa menduplikasi baris.
  */
 /**
- * Kata sandi akun seed. Nilai contoh di atas sudah publik (repo GitHub), jadi di production admin wajib
- * dari SEED_ADMIN_PASSWORD dan warga contoh diberi kata sandi acak (akunnya tetap ada sebagai pemilik
- * laporan contoh, tapi tidak bisa dipakai login).
+ * Kata sandi admin seed. Nilai contoh di atas sudah publik (repo GitHub), jadi di production wajib
+ * dari SEED_ADMIN_PASSWORD.
  */
-export function resolveSeedPasswords(
-  nodeEnv: string,
-  seedAdminPassword: string | undefined
-): { admin: string; warga: string } {
-  if (nodeEnv !== 'production') return { admin: SEED_ADMIN.password, warga: SEED_WARGA.password }
+export function resolveSeedAdminPassword(nodeEnv: string, seedAdminPassword: string | undefined): string {
+  if (nodeEnv !== 'production') return SEED_ADMIN.password
   if (!seedAdminPassword || seedAdminPassword.length < 12 || seedAdminPassword === SEED_ADMIN.password) {
     throw new Error(
       'SEED_ADMIN_PASSWORD wajib diisi di .env server (minimal 12 karakter, bukan kata sandi contoh) sebelum seed di production.'
     )
   }
-  return { admin: seedAdminPassword, warga: `${crypto.randomUUID()}${crypto.randomUUID()}` }
+  return seedAdminPassword
+}
+
+/**
+ * Data contoh (akun warga contoh & laporan kekeringan palsu) hanya untuk development/test,
+ * supaya tidak tampil di peta publik & dashboard desa sungguhan.
+ */
+export function includeDemoData(nodeEnv: string): boolean {
+  return nodeEnv !== 'production'
 }
 
 export async function seedDatabase(): Promise<void> {
-  const passwords = resolveSeedPasswords(config.NODE_ENV, config.SEED_ADMIN_PASSWORD)
+  const adminPassword = resolveSeedAdminPassword(config.NODE_ENV, config.SEED_ADMIN_PASSWORD)
+  const demoData = includeDemoData(config.NODE_ENV)
   await runMigrations()
 
-  const adminHash = await hashPassword(passwords.admin)
+  const adminHash = await hashPassword(adminPassword)
 
   // Seed memakai akun pemilik (alat tim teknis, bukan jalur request API)
   const pool = getOwnerPool()
@@ -200,20 +205,25 @@ export async function seedDatabase(): Promise<void> {
         config.NODE_ENV === 'production',
       ]
     )
-    // Dusun warga contoh diisi setelah admin_units dibuat (lihat bawah)
-    await tx.unsafe(
-      `INSERT INTO users (id, email, google_sub, phone, password_hash, name, role, consent_at)
-       VALUES ($1, $2, $3, $4, $5, $6, 'warga', NOW())
-       ON CONFLICT (email) DO UPDATE SET phone = EXCLUDED.phone, password_hash = EXCLUDED.password_hash`,
-      [
-        SEED_IDS.wargaUserId,
-        SEED_WARGA.email,
-        SEED_WARGA.googleSub,
-        SEED_WARGA.phone,
-        await hashPassword(passwords.warga),
-        SEED_WARGA.name,
-      ]
-    )
+    if (demoData) {
+      // Dusun warga contoh diisi setelah admin_units dibuat (lihat bawah)
+      await tx.unsafe(
+        `INSERT INTO users (id, email, google_sub, phone, password_hash, name, role, consent_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'warga', NOW())
+         ON CONFLICT (email) DO UPDATE SET phone = EXCLUDED.phone, password_hash = EXCLUDED.password_hash`,
+        [
+          SEED_IDS.wargaUserId,
+          SEED_WARGA.email,
+          SEED_WARGA.googleSub,
+          SEED_WARGA.phone,
+          await hashPassword(SEED_WARGA.password),
+          SEED_WARGA.name,
+        ]
+      )
+    } else {
+      // Akun contoh dari seed lama (kata sandinya publik) dinonaktifkan bila masih ada
+      await tx.unsafe(`UPDATE users SET is_active = false WHERE id = $1`, [SEED_IDS.wargaUserId])
+    }
 
     await tx.unsafe(
       `INSERT INTO spatial_layers (
@@ -269,7 +279,7 @@ export async function seedDatabase(): Promise<void> {
     )
 
     // Laporan contoh dimasukkan langsung dengan statusnya (akun pemilik melewati RLS)
-    for (const r of SAMPLE_REPORTS) {
+    for (const r of demoData ? SAMPLE_REPORTS : []) {
       await tx.unsafe(
         `INSERT INTO drought_reports (
            id, client_id, user_id, jenis_kondisi, severity, keterangan, kk_terdampak, status,

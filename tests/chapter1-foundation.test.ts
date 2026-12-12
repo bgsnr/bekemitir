@@ -2,9 +2,9 @@ import { describe, expect, test } from 'bun:test'
 import { Hono } from 'hono'
 import { parseConfig } from '../src/config/env'
 import {
-  resolveSeedPasswords,
+  includeDemoData,
+  resolveSeedAdminPassword,
   SEED_ADMIN,
-  SEED_WARGA,
 } from '../src/infrastructure/database/seed'
 import { BoundedLruCache } from '../src/utils/lruCache'
 import {
@@ -71,21 +71,21 @@ describe('Chapter 1 — Config & O(1) CORS Set', () => {
     ).not.toThrow()
   })
 
-  test('seed production: admin wajib dari SEED_ADMIN_PASSWORD, warga contoh dapat kata sandi acak', () => {
-    expect(resolveSeedPasswords('development', undefined)).toEqual({
-      admin: SEED_ADMIN.password,
-      warga: SEED_WARGA.password,
-    })
+  test('seed production: admin wajib dari SEED_ADMIN_PASSWORD, tanpa data contoh', () => {
+    expect(resolveSeedAdminPassword('development', undefined)).toBe(SEED_ADMIN.password)
+    expect(resolveSeedAdminPassword('test', undefined)).toBe(SEED_ADMIN.password)
 
-    expect(() => resolveSeedPasswords('production', undefined)).toThrow('SEED_ADMIN_PASSWORD')
-    expect(() => resolveSeedPasswords('production', 'pendek')).toThrow('SEED_ADMIN_PASSWORD')
-    expect(() => resolveSeedPasswords('production', SEED_ADMIN.password)).toThrow('SEED_ADMIN_PASSWORD')
+    expect(() => resolveSeedAdminPassword('production', undefined)).toThrow('SEED_ADMIN_PASSWORD')
+    expect(() => resolveSeedAdminPassword('production', 'pendek')).toThrow('SEED_ADMIN_PASSWORD')
+    expect(() => resolveSeedAdminPassword('production', SEED_ADMIN.password)).toThrow('SEED_ADMIN_PASSWORD')
+    expect(resolveSeedAdminPassword('production', 'Admin-Server-Kemitir-2026')).toBe(
+      'Admin-Server-Kemitir-2026'
+    )
 
-    const first = resolveSeedPasswords('production', 'Admin-Server-Kemitir-2026')
-    const second = resolveSeedPasswords('production', 'Admin-Server-Kemitir-2026')
-    expect(first.admin).toBe('Admin-Server-Kemitir-2026')
-    expect(first.warga).not.toBe(SEED_WARGA.password)
-    expect(first.warga).not.toBe(second.warga)
+    // Akun warga contoh & laporan palsu tidak boleh masuk ke DB produksi
+    expect(includeDemoData('development')).toBe(true)
+    expect(includeDemoData('test')).toBe(true)
+    expect(includeDemoData('production')).toBe(false)
   })
 
   test('menolak startup tanpa DATABASE_URL PostgreSQL yang valid', () => {

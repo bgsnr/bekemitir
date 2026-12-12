@@ -1,0 +1,9 @@
+# Konteks build Docker: rahasia, backup DB, unggahan lokal, dan dependensi host tidak dikirim ke builder
+node_modules
+.git
+.env
+.env.*
+!.env.example
+data
+uploads
+*.dump

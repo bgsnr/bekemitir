@@ -60,7 +60,7 @@ Variabel penting (lihat `.env.example`):
 | `MIGRATION_DATABASE_URL` | Akun **pemilik tabel** (`kemitir`) — hanya untuk `bun run migrate` & `bun run seed` |
 | `TEST_DATABASE_URL`, `TEST_MIGRATION_DATABASE_URL` | Pasangan akun yang sama untuk `bun test`; nama database wajib berakhiran `_test` |
 | `JWT_SECRET` | Minimal 32 karakter untuk HMAC-SHA256 (wajib diganti di produksi) |
-| `SEED_ADMIN_PASSWORD` | Kata sandi awal admin saat `bun run seed` di produksi (wajib, minimal 12 karakter). Di produksi akun warga contoh diberi kata sandi acak sehingga tidak bisa dipakai login |
+| `SEED_ADMIN_PASSWORD` | Kata sandi awal admin saat `bun run seed` di produksi (wajib, minimal 12 karakter). Di produksi seed tidak membuat akun warga contoh maupun laporan contoh (akun contoh lama dinonaktifkan) |
 | `GOOGLE_CLIENT_IDS` | Client ID OAuth Google (tipe *Web application*) yang dipakai app sebagai `webClientId`; token Google warga diverifikasi terhadap nilai ini. Kosong = `POST /auth/google` membalas 503 |
 | `ACCESS_TOKEN_TTL_SECONDS`, `REFRESH_TOKEN_TTL_DAYS` | TTL token |
 | `REFRESH_GRACE_WINDOW_SECONDS` | Toleransi (detik) pemakaian ulang refresh token lama saat request paralel / sinyal lemah |
