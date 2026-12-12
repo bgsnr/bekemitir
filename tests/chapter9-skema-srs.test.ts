@@ -61,7 +61,7 @@ describe('Chapter 9 — Skema Database SRS v1.0 (Tabel, PostGIS, Relasi)', () =>
     await execTestSql(`DELETE FROM admin_units`)
   })
 
-  test('seluruh 23 tabel SRS tersedia', async () => {
+  test('seluruh 19 tabel SRS tersedia', async () => {
     const rows = (await execTestSql(
       `SELECT table_name FROM information_schema.tables
        WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`
@@ -69,10 +69,10 @@ describe('Chapter 9 — Skema Database SRS v1.0 (Tabel, PostGIS, Relasi)', () =>
     const tables = new Set(rows.map((r) => r.table_name))
 
     const expected = [
-      'users', 'refresh_tokens', 'device_tokens', 'audit_logs',
+      'users', 'refresh_tokens',
       'admin_units', 'layer_groups', 'spatial_layers', 'vector_features',
       'overlay_presets', 'map_settings', 'app_settings',
-      'water_sources', 'water_source_reports', 'drought_reports', 'report_supports',
+      'water_sources', 'drought_reports',
       'participatory_categories', 'participatory_features', 'media', 'status_history',
       'road_edges', 'priority_runs', 'priority_scores', 'articles',
     ]
@@ -82,6 +82,10 @@ describe('Chapter 9 — Skema Database SRS v1.0 (Tabel, PostGIS, Relasi)', () =>
     // Dihapus: import_jobs (pipeline shapefile) & field_observations (diganti drought_reports)
     expect(tables.has('import_jobs')).toBe(false)
     expect(tables.has('field_observations')).toBe(false)
+    // Dihapus 2026-12 karena tidak dipakai kode mana pun (fitur SRS yang belum dibuat)
+    for (const name of ['device_tokens', 'audit_logs', 'water_source_reports', 'report_supports']) {
+      expect(`${name}:${tables.has(name)}`).toBe(`${name}:false`)
+    }
   })
 
   test('kolom geometri PostGIS memakai tipe & SRID 4326 yang benar', async () => {
@@ -110,17 +114,11 @@ describe('Chapter 9 — Skema Database SRS v1.0 (Tabel, PostGIS, Relasi)', () =>
     const expected = [
       'users->admin_units',
       'admin_units->admin_units',
-      'device_tokens->users',
-      'audit_logs->users',
       'app_settings->users',
       'water_sources->admin_units',
       'water_sources->users',
-      'water_source_reports->water_sources',
-      'water_source_reports->users',
       'drought_reports->users',
       'drought_reports->admin_units',
-      'report_supports->drought_reports',
-      'report_supports->users',
       'participatory_features->users',
       'participatory_features->participatory_categories',
       'participatory_features->spatial_layers',
@@ -128,11 +126,9 @@ describe('Chapter 9 — Skema Database SRS v1.0 (Tabel, PostGIS, Relasi)', () =>
       'media->drought_reports',
       'media->participatory_features',
       'media->water_sources',
-      'media->water_source_reports',
       'media->articles',
       'status_history->drought_reports',
       'status_history->participatory_features',
-      'status_history->water_source_reports',
       'articles->users',
       'priority_runs->users',
       'priority_scores->priority_runs',
